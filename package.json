@@ -1,0 +1,10 @@
+{
+  "name": "clean-sweep",
+  "productName": "Clean Sweep",
+  "version": "1.2.3",
+  "description": "Removes commercials from HDHomeRun recordings and files them in your media library",
+  "author": "outrageouskiwi",
+  "license": "MIT",
+  "main": "main.js",
+  "private": true
+}

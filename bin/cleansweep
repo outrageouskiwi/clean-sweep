@@ -1,0 +1,9 @@
+#!/bin/sh
+# Command line for Clean Sweep. Uses the runtime inside the app, so nothing else needs to be installed.
+self="$0"
+while [ -L "$self" ]; do
+  link="$(readlink "$self")"
+  case "$link" in /*) self="$link" ;; *) self="$(dirname "$self")/$link" ;; esac
+done
+app="$(cd "$(dirname "$self")/.." && pwd)"
+ELECTRON_RUN_AS_NODE=1 exec "${CLEANSWEEP_RUNTIME:-$app/../../MacOS/Clean Sweep}" "$app/cli.js" "$@"

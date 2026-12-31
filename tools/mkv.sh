@@ -1,0 +1,3 @@
+cd /tmp/t; rm -rf enc; mkdir enc; ffmpeg -v error -t 5 -i A.mpg -map 0 -c copy -f mpegts enc/s.mpg; ffmpeg -v error -i enc/s.mpg -c:v libx264 -c:a aac -f mpegts enc/a.ts
+t(){ cp enc/$1 enc/$3$4$5-$1; f=enc/$3$4$5-$1; python3 /tmp/app/scripts/encode.py --video $3 --audio $4 --format $5 $f >enc/o 2>&1 || tail -4 enc/o; o=${f%.*}.$5; echo "$1 $3 $4 $5 => $(ffprobe -v error -show_entries stream=codec_name,codec_tag_string -of csv=p=0 $o | tr '\n' ' ') cc=$(ffprobe -v error -select_streams v -show_frames $o | grep -c 'Closed Capt')"; }
+t s.mpg x av1 copy mkv; t s.mpg x h265 flac mkv; t s.mpg x h264 mp3 mkv; t a.ts x h264 copy mkv; t a.ts x h264 aac mkv; t s.mpg x h265 copy mp4; t a.ts x h264 copy mp4
