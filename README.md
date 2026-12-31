@@ -1,9 +1,10 @@
 # Clean Sweep
 
-A free Mac app for people who record TV with an HDHomeRun. It:
+A free Mac and Windows app for people who record TV with an HDHomeRun. It:
 
-- brings in recordings from the HDHomeRun, or from a folder it watches
-- cuts the commercials with Comskip, and finds where the show starts when a recording begins early
+- brings in recordings from the HDHomeRun, from a folder it watches, or `.ts` and `.mpg` files you open
+- finds the commercials with Comskip, and either cuts them out or leaves them in, marked as chapters
+- when it cuts, finds where the show starts if a recording begins early
 - saves the captions as an `.srt`
 - encodes to AV1, H.265 or H.264, as `.mp4` or `.mkv`
 - names the result for Jellyfin and Plex, and moves it to your library when you approve it, or by itself
@@ -16,15 +17,28 @@ Clean Sweep is independent. It is not made, endorsed or supported by Silicondust
 
 Designed by outrageouskiwi, coded by Claude.
 
-## What it needs
+## What it needs on a Mac
 
 - macOS 13 or later
 - [Homebrew](https://brew.sh) and `brew install ffmpeg` (the app has a button for ffmpeg)
 - Comskip, which the app builds and installs by itself the first time it cuts a recording
 
+## What it needs on Windows
+
+- 64-bit Windows 10 version 22H2 or later, or Windows 11
+- FFmpeg, which the app downloads from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) when you press Download the tools. It goes in the app's own folder
+
+Comskip and Python come with the app. The Windows version is new and was tested with Wine, not yet on a real PC.
+
+## ATSC 3.0
+
+- Recordings with Dolby AC-4 sound, which ATSC 3.0 channels use, can't be processed. FFmpeg has no released support for AC-4 sound, and the app says so when it meets one.
+- Copy-protected (DRM) recordings can't be processed.
+- ATSC 1.0 recordings work.
+
 ## Command line
 
-The app includes a command line tool. The Automate tab shows how to install it. `cleansweep help` lists every command, and `cleansweep run` works without the app window.
+The app includes a command line tool. The Automate tab shows how to use it. `cleansweep help` lists every command, and `cleansweep run` works without the app window.
 
 ## Run from source
 
@@ -32,9 +46,12 @@ The app includes a command line tool. The Automate tab shows how to install it. 
 npx electron@45.8.3 .
 ```
 
+On Windows, first put these in a folder named `windows` beside `main.js`: `python\` (the `tools` folder of the [python NuGet package](https://www.nuget.org/packages/python)) and `comskip\comskip.exe` (built with `tools/build-comskip-win.sh`). The downloadable app already has them.
+
 ## How it is put together
 
 - `lib/engine.js`: the queue and every step, with no window needed
+- `lib/platform.js`: everything that differs between Mac and Windows
 - `lib/hdhr.js`, `lib/discover.js`: listing, downloading and finding HDHomeRun devices
 - `lib/control.js`, `cli.js`, `bin/cleansweep`: the command line
 - `scripts/`: the Python scripts that cut, save captions and encode
@@ -43,4 +60,4 @@ npx electron@45.8.3 .
 
 ## License
 
-MIT, see `LICENSE`. Comskip, FFmpeg and the other tools are installed separately and keep their own licenses.
+MIT, see `LICENSE`. Comskip, FFmpeg, Python and the other tools are separate programs and keep their own licenses. The Windows app includes Comskip with its source code, see `licenses/windows`.

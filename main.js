@@ -1,11 +1,12 @@
 'use strict';
 const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, Notification, powerSaveBlocker, Menu } = require('electron');
 const path = require('path');
-const { Engine } = require('./lib/engine'), control = require('./lib/control');
+const { Engine } = require('./lib/engine'), control = require('./lib/control'), { WIN, dataDir } = require('./lib/platform');
 
-// A fixed place, so a change of the app's name keeps the settings and the list (it was first called DVR Cleanup). DVR_DATA is used by the tests.
-app.setPath('userData', process.env.DVR_DATA || path.join(app.getPath('appData'), 'DVR Cleanup'));
+// A fixed place, so a change of the app's name keeps the settings and the list. DVR_DATA is used by the tests.
+app.setPath('userData', dataDir());
 if (!app.requestSingleInstanceLock()) app.quit();
+if (WIN) app.setAppUserModelId(process.execPath);       // Windows needs this to show notifications
 let win, engine, server, quitting = false, awake = null, timer = null;
 
 function show() {
@@ -15,8 +16,8 @@ function show() {
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
-  // Closing the window keeps the app watching; Quit stops it.
-  win.on('close', e => { if (!quitting && process.platform === 'darwin') { e.preventDefault(); win.hide(); } });
+  // On a Mac, closing the window keeps the app watching, and Quit stops it. On Windows, closing the window quits.
+  win.on('close', e => { if (quitting) return; if (process.platform === 'darwin') { e.preventDefault(); win.hide(); } else if (!mayQuit()) e.preventDefault(); else quitting = true; });
   win.on('closed', () => { win = null; });
 }
 
@@ -45,7 +46,7 @@ const LINKS = {
   hdhomerun: 'https://info.hdhomerun.com/info/dvr_api', jellyfin: 'https://jellyfin.org/docs/general/server/media/shows/', login: 'https://support.apple.com/guide/mac-help/open-items-automatically-when-you-log-in-mh15189/mac',
 };
 const actions = {
-  about: () => ({ version: app.getVersion(), author: require('./package.json').author, electron: process.versions.electron, cli: path.join(__dirname, 'bin', 'cleansweep'), moved: process.execPath.includes('/AppTranslocation/') }),
+  about: () => ({ version: app.getVersion(), author: require('./package.json').author, electron: process.versions.electron, cli: path.join(__dirname, 'bin', WIN ? 'cleansweep.cmd' : 'cleansweep'), moved: process.execPath.includes('/AppTranslocation/') }),
   open: name => { if (Object.hasOwn(LINKS, name)) return shell.openExternal(LINKS[name]); },
   licenses: () => shell.openPath(path.join(__dirname, 'licenses')).then(() => {}),
   copy: text => clipboard.writeText(String(text)),
@@ -58,6 +59,12 @@ const actions = {
   tools: () => engine.tools(),
   installFfmpeg: () => engine.installFfmpeg(),
   setSettings: s => engine.setSettings(s),
+  addFiles: async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Recordings', extensions: ['ts', 'mpg', 'mpeg'] }] });
+    for (const f of r.canceled ? [] : r.filePaths) await engine.addFile(f, true);
+  },
+  atLogin: () => WIN && app.getLoginItemSettings().openAtLogin,
+  setAtLogin: on => { if (WIN) app.setLoginItemSettings({ openAtLogin: on === true }); },
   setComskip: v => engine.setComskip(v),
   redo: (id, s, from) => engine.redo(id, s, from),
   clip: async (id, from) => { const c = await engine.clip(id, from); return { url: require('url').pathToFileURL(c.file).href, marks: c.marks }; },
@@ -87,7 +94,7 @@ ipcMain.handle('call', async (e, name, args) => {
 });
 
 app.whenReady().then(async () => {
-  Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
+  Menu.setApplicationMenu(WIN ? null : Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
   const unpacked = path.join(__dirname, 'scripts');
   engine = new Engine({ dataDir: app.getPath('userData'), scriptsDir: unpacked,
     ...(process.env.DVR_PATH ? { toolPath: process.env.DVR_PATH, settleMs: 2000, tickMs: 500 } : {}) });
@@ -106,11 +113,15 @@ app.whenReady().then(async () => {
 app.on('second-instance', show);
 app.on('activate', show);
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('before-quit', e => {
-  if (engine?.encoding() && !quitting && !process.env.DVR_DATA) {
+function mayQuit() {
+  if (engine?.encoding() && !process.env.DVR_DATA) {
     const r = dialog.showMessageBoxSync({ type: 'question', buttons: ['Keep working', 'Quit'], defaultId: 0, cancelId: 0,
       message: 'An encode is running. Quit anyway?', detail: 'The encode will start over from the beginning next time you open the app.' });
-    if (r === 0) return e.preventDefault();
+    if (r === 0) return false;
   }
+  return true;
+}
+app.on('before-quit', e => {
+  if (!quitting && !mayQuit()) return e.preventDefault();
   quitting = true; engine?.stop(); server?.close();
 });

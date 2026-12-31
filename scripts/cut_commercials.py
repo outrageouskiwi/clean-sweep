@@ -8,6 +8,7 @@ the prior program (the DVR starts early), so that is left out too.
   python3 cut_commercials.py --start 53 "recording.mpg"    also removes the first 53 seconds
   python3 cut_commercials.py --likely 53 45 "recording.mpg"  the same, but only if the copy would begin before second 45
   python3 cut_commercials.py --trim 53 "recording.mpg"     removes only the first 53 seconds, without Comskip
+  python3 cut_commercials.py --mark chapters.txt "recording.mpg"   removes nothing, and lists the commercials as chapters
 
 First run: builds Comskip and puts one program, "comskip", in Homebrew's bin folder.
 The original recording is never changed. Nothing is transcoded. No logs are left.
@@ -42,6 +43,8 @@ def get_comskip():
     found = shutil.which("comskip")
     if comskip_works(found):
         return found
+    if os.name == "nt":
+        stop("Comskip is not installed yet. See Tools at the bottom of Settings.")
     if not shutil.which("brew"):
         stop("Homebrew was not found.")
     # Install only what is missing, and leave every program already installed as it is.
@@ -122,12 +125,57 @@ def scan(cmd, cwd):
     return p.wait(), said
 
 
+def readable(path):
+    """Stop with a plain explanation if ffmpeg can't work with this recording."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=format_name:stream=codec_type,codec_name",
+                        "-of", "default=nw=1", path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
+    kind = (re.findall(r"^format_name=(.*)$", r.stdout, re.M) or [""])[0]
+    if kind not in ("mpegts", "mpeg"):
+        stop("this file can't be read as a .ts or .mpg recording%s. Copy-protected (DRM) recordings can't be processed." %
+             (" (ffprobe says: %s)" % kind if kind else ""))
+    if "codec_name=ac4" in r.stdout:
+        stop("the sound in this recording is Dolby AC-4, which ATSC 3.0 channels use. FFmpeg can't read or copy it yet, "
+             "so this recording can't be processed. Where a channel also has an ATSC 1.0 version, record that one instead.")
+    return kind
+
+
+def write_chapters(found, video, path):
+    """Chapters in the format FFmpeg documents: https://ffmpeg.org/ffmpeg-formats.html#Metadata-2"""
+    total = duration(video)
+    whole = number(probe(video, "format=start_time")[0].strip(","))
+    first = number(probe(video, "stream=start_time", "-select_streams", "v:0")[0].strip(","))
+    shift = first - whole if first is not None and whole is not None else 0.0   # Comskip counts from the first picture
+    rows, pos, part = [], 0.0, 1
+    for a, b in sorted(found):
+        a, b = max(a + shift, pos), min(b + shift, total)
+        if b <= a:
+            continue
+        if a - pos > 0.5:
+            rows.append((pos, a, "Part %d" % part))
+            part += 1
+        else:
+            a = pos
+        rows.append((a, b, "Commercials"))
+        pos = b
+    if total - pos > 0.5:
+        rows.append((pos, total, "Part %d" % part))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(";FFMETADATA1\n")
+        for a, b, title in rows:
+            f.write("[CHAPTER]\nTIMEBASE=1/1000\nSTART=%d\nEND=%d\ntitle=%s\n" % (round(a * 1000), round(b * 1000), title))
+
+
 def main():
     args, early, tuning, likely, trim = sys.argv[1:], 0.0, "", None, False
+    named = mark = None
     if args[:1] == ["--ini"] and len(args) > 1:
         with open(args[1]) as f:
             tuning = f.read()
         args = args[2:]
+    if args[:1] == ["--as"] and len(args) > 2:     # read one file, but name the copy after another
+        named, args = os.path.abspath(args[1]), args[2:]
+    if args[:1] == ["--mark"] and len(args) > 2:
+        mark, args = os.path.abspath(args[1]), args[2:]
     if args[:1] == ["--likely"] and len(args) > 3:
         likely = (float(args[1]), float(args[2]))
         args = args[3:]
@@ -145,20 +193,18 @@ def main():
     for tool in ("ffmpeg", "ffprobe"):
         if not shutil.which(tool):
             stop(tool + " was not found.")
-    base, ext = os.path.splitext(video)
+    base, ext = os.path.splitext(named or video)
     result = base + " - no commercials" + ext
     if os.path.exists(result):
         stop("this file already exists, so nothing was done:\n  " + result)
 
-    kind = probe(video, "format=format_name")[0].strip(",")
-    if kind not in ("mpegts", "mpeg"):
-        stop("this is not an MPEG recording (ffprobe says: %s)." % kind)
+    kind = readable(video)
     muxer = "mpegts" if kind == "mpegts" else "vob"
     comskip = None if trim else get_comskip()
 
     with tempfile.TemporaryDirectory() as tmp:
-        if shutil.disk_usage(tmp).free < os.path.getsize(video) * 2.2:
-            stop("not enough free space on the Mac's own disk for the temporary pieces.")
+        if shutil.disk_usage(tmp).free < (0 if mark else 1) * os.path.getsize(video) * 2.2:
+            stop("not enough free space for the temporary pieces.")
         ini = os.path.join(tmp, "comskip.ini")
         with open(ini, "w") as f:
             f.write("output_edl=1\noutput_default=1\n" + tuning)
@@ -176,9 +222,18 @@ def main():
                         found.append((float(p[0]), float(p[1])))
         if not found and not trim:
             print("\nComskip found no commercials.")
+            if mark:
+                return
             if not early:
                 print("No new file was made. If the prior program is at the start, use --start.")
                 return
+        if mark:
+            print("\nCommercials found:")
+            for a, b in found:
+                print("  %s to %s  (%d s)" % (clock(a), clock(b), round(b - a)))
+            write_chapters(found, video, mark)
+            print("\nThey are marked as chapters. Nothing was removed.")
+            return
         # Leave out a short piece ahead of a cut that begins within the first minute.
         prior = max([a for a, b in found if a < FIRST_MINUTE], default=0.0)
         early = max(early, prior)

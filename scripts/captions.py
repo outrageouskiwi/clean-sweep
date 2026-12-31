@@ -62,9 +62,11 @@ def stamp(t):
 
 
 def captions(video, srt, tmp, delay):
-    os.symlink(video, os.path.join(tmp, "in.mpg"))   # a plain name, safe inside a filter
+    # The path goes inside a filter, so it is escaped once for the option and once for the filter list.
+    name = re.sub(r"([\\':])", r"\\\1", video.replace("\\", "/") if os.name == "nt" else video)
+    name = re.sub(r"([\\'\[\],;])", r"\\\1", name)
     raw = os.path.join(tmp, "raw.srt")
-    out(["ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i", "movie=in.mpg[out+subcc]",
+    out(["ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i", "movie=%s[out+subcc]" % name,
          "-map", "0:s", "-c:s", "srt", "-f", "srt", raw], cwd=tmp)
     with open(raw, encoding="utf-8", errors="replace") as f:
         text = f.read()
@@ -143,6 +145,9 @@ def main():
     args = sys.argv[1:]
     srt_only = "--srt-only" in args
     args = [a for a in args if a != "--srt-only"]
+    named = None
+    if args[:1] == ["--as"] and len(args) > 2:     # read one file, but name the results after another
+        named, args = os.path.abspath(args[1]), args[2:]
     if len(args) != 1 or args[0].startswith("--"):
         sys.exit(__doc__)
     video = os.path.abspath(os.path.expanduser(args[0]))
@@ -151,7 +156,7 @@ def main():
     for tool in ("ffmpeg", "ffprobe"):
         if not shutil.which(tool):
             stop(tool + " was not found.")
-    base = os.path.splitext(video)[0]
+    base = os.path.splitext(named or video)[0]
     srt, mp4 = base + ".en.srt", base + ".mp4"
     if not srt_only and os.path.exists(mp4):
         stop("this file already exists, so nothing was done:\n  " + mp4)

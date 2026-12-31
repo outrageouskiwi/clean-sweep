@@ -1,6 +1,7 @@
 'use strict';
 const $ = s => document.querySelector(s);
-let view = null, tab = 'queue', recs = null, picked = new Set(), filter = '', loading = false, toolsState = null, editing = null, confirming = null, show = null, tune = null, fixing = null, kind = 'all', info = null, past = null, wiz = null, player = null, adding = false, find = '', removing = null;
+const WIN = app.windows, HERE = WIN ? 'this PC' : 'this Mac';
+let atLogin = false, view = null, tab = 'queue', recs = null, picked = new Set(), filter = '', loading = false, toolsState = null, editing = null, confirming = null, show = null, tune = null, kind = 'all', info = null, past = null, wiz = null, player = null, adding = false, find = '', removing = null;
 const opened = new Set();
 
 // Text is always set as text, never as HTML.
@@ -40,57 +41,70 @@ function nameForm(j) {
 }
 
 const clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-// Where does the show start? Pick it by watching, or type the time. Either way it is a time in the video named beside it.
-const startIn = {};
-const where = j => j.hasCut || j.step === 'review' ? startIn[j.id] || 'copy' : 'original';
-const cutName = j => j.hasCut ? 'the first cut' : 'the finished video';
+// Where does the show start? One panel, one video at a time. Every time in it belongs to the video named at the top, and one button cuts.
+const canSee = j => [...(j.hasCut || j.step === 'review' ? ['copy'] : []), ...(j.hasOriginal || j.url ? ['original'] : [])];
+const videoName = (j, from) => from === 'original' ? ['Original', 'the original', 'nothing removed'] : j.hasCut ? ['First cut', 'the first cut', 'commercials removed'] : ['Finished video', 'the finished video', 'commercials removed'];
+const readTime = t => { const m = /^\s*(?:(\d+):)?(\d+(?:\.\d+)?)\s*$/.exec(t); return m ? Number(m[1] || 0) * 60 + Number(m[2]) : NaN; };
+function openPlayer(j, from = canSee(j)[0]) {
+  const p = player = { id: j.id, from, video: null, marks: [], failed: false, typed: null };
+  draw();
+  app.call('clip', j.id, from).then(r => {
+    if (player !== p) return;
+    if (r.error) p.failed = r.error;
+    else {
+      const quiet = r.ok.marks.filter(m => m.quiet);
+      p.marks = (quiet.length ? quiet : r.ok.marks).slice(0, 6);
+      p.video = el('video', { src: r.ok.url, controls: true, autoplay: true, ariaLabel: `The beginning of ${videoName(j, from)[1]}` });
+      for (const e of ['timeupdate', 'seeking', 'seeked']) p.video.addEventListener(e, () => p.show?.());
+      p.video.addEventListener('play', () => { p.typed = null; p.show?.(); });
+    }
+    draw(); document.querySelector('.panel')?.scrollIntoView({ block: 'nearest' });
+  });
+}
+function closePlayer() { if (player) { player.video?.pause(); player = null; app.call('closeClip'); } }
 async function startAt(j, t, from) {
   try {
     const r = await call(...(j.step === 'review' ? ['redo', j.id] : ['decide', j.id, 'start']), t, from);
-    const i = $('#sec-' + CSS.escape(j.id)); if (i) i.value = '';
-    fixing = null; delete startIn[j.id]; closePlayer(); await refresh(true);
+    closePlayer(); await refresh(true);
     toast(r?.again ? 'Downloading the original again, then cutting it from there.' : 'Cutting from there.', true);
   } catch {}
 }
-function startForm(j, ...more) {
-  const from = where(j), both = (j.hasCut || j.step === 'review') && (j.hasOriginal || j.url);
-  const i = el('input', { class: 'num', id: 'sec-' + j.id, placeholder: '0:53', ariaLabel: 'Time the show starts', on: { keydown: e => { if (e.key === 'Enter') startAt(j, i.value, from); } } });
-  const names = { copy: cutName(j), original: 'the original' };
-  const which = both ? el('div', { class: 'seg', role: 'group', ariaLabel: 'Video the time is from' }, ['copy', 'original'].map(k => el('button', { class: from === k ? 'on' : '', ariaPressed: String(from === k), on: { click: () => { startIn[j.id] = k; if (player) closePlayer(); draw(); } } }, names[k]))) : el('span', {}, names[from]);
-  return el('div', { class: 'start' }, el('div', { class: 'row' }, el('span', {}, 'Find the start in'), which, btn('Watch and pick', () => openPlayer(j, from), 'main')),
-    el('div', { class: 'row' }, el('span', {}, 'or type the time the show starts in ', el('b', {}, names[from])), i, btn('Cut from there', () => startAt(j, i.value, from)), ...more),
-    el('div', { class: 'dim' }, `0:00 is the beginning of ${names[from]}.${from === 'original' ? ' Nothing has been cut from it.' : ' The part that was already cut does not count.'}`),
-    from === 'original' && !j.hasOriginal ? el('div', { class: 'dim' }, 'The original was deleted from this Mac, so its beginning plays from the HDHomeRun, and cutting from there downloads it again.') : '',
-    player?.id === j.id ? playerRow(j) : '');
-}
-function openPlayer(j, from) {
-  const p = player = { id: j.id, from, video: null, marks: [], error: '' };
-  draw();
-  call('clip', j.id, from).then(c => {
-    if (player !== p) return;
-    p.marks = c.marks; p.video = el('video', { src: c.url, controls: true, autoplay: true, ariaLabel: 'The beginning of the video' }); draw();
-  }, () => { if (player === p) { player = null; draw(); } });
-}
-function closePlayer() { if (player) { player = null; app.call('closeClip'); } }
-function playerRow(j) {
-  const p = player, v = p.video, go = t => { v.pause(); v.currentTime = Math.max(0, t); };
-  if (!v) return el('div', { class: 'row' }, 'Getting the beginning ready…', btn('Cancel', () => { closePlayer(); draw(); }));
-  return el('div', { class: 'player' }, v,
-    p.marks.length ? el('div', { class: 'row' }, el('span', {}, 'Go to where the picture goes black:'), p.marks.map(m => btn(clock(m.at) + (m.quiet ? ' and quiet' : ''), () => go(m.at)))) : '',
-    el('div', { class: 'row' }, btn('−5 s', () => go(v.currentTime - 5)), btn('−1 s', () => go(v.currentTime - 1)), btn('+1 s', () => go(v.currentTime + 1)), btn('+5 s', () => go(v.currentTime + 5)),
-      btn('The show starts here', () => { v.pause(); startAt(j, v.currentTime.toFixed(2), p.from); }, 'main'), btn('Close', () => { closePlayer(); draw(); })));
+function startPanel(j) {
+  const p = player, v = p.video, [title, name, what] = videoName(j, p.from), sees = canSee(j);
+  const at = () => p.typed ?? v?.currentTime ?? 0;
+  const go = t => { t = Math.max(0, t); if (v && t <= (v.duration || 0)) { p.typed = null; v.pause(); v.currentTime = t; } else { v?.pause(); p.typed = t; } p.show(); };
+  const cut = btn('', () => { v?.pause(); startAt(j, String(Math.round(at() * 100) / 100), p.from); }, 'main big'), beyond = el('div', { class: 'dim' });
+  p.show = () => { const t = at(); cut.textContent = t > 0 ? `The show starts here, at ${clock(t)}` : 'The show starts here'; cut.disabled = !(t > 0);
+    beyond.textContent = p.typed !== null && v ? `${clock(t)} is past the part shown here, so you can't see it in this player.` : ''; };
+  const type = el('input', { class: 'num', id: `sec-${j.id}-${p.from}`, placeholder: 'm:ss', ariaLabel: `Go to a time in ${name}` });
+  const typed = () => { const t = readTime(type.value); if (t >= 0) go(t); else toast('Type a time such as 0:53.'); };
+  type.addEventListener('keydown', e => { if (e.key === 'Enter') typed(); });
+  const panel = el('div', { class: 'panel ' + p.from },
+    sees.length > 1 ? el('div', { class: 'tabs', role: 'group', ariaLabel: 'Choose the video to watch' }, sees.map(k => el('button', { class: k === p.from ? 'on' : '', ariaPressed: String(k === p.from), on: { click: () => { if (k !== p.from) { p.video?.pause(); openPlayer(j, k); } } } }, (k === p.from ? '✓ ' : '') + videoName(j, k)[0]))) : '',
+    el('div', { class: 'screen' }, el('div', { class: 'banner' }, el('span', {}, "You're watching: "), el('b', {}, title.toUpperCase()), el('span', {}, ` (${what})`)),
+      v || el('div', { class: 'wait' }, p.failed ? `This video could not be shown here.\n${p.failed}` : `Getting the beginning of ${name} ready…`)),
+    v || p.failed ? [
+      el('div', { class: 'row' }, v ? [['−5 s', -5], ['−1 s', -1], ['+1 s', 1], ['+5 s', 5]].map(([t, d]) => btn(t, () => go(at() + d))) : '', el('span', { class: 'grow' }), el('label', { htmlFor: type.id }, v ? 'Go to' : 'Time'), type, btn(v ? 'Go' : 'Set', typed)),
+      p.marks.length ? el('div', { class: 'row' }, el('span', {}, 'Jump to a black screen:'), p.marks.map(m => btn(clock(m.at), () => go(m.at)))) : '',
+      beyond, el('div', { class: 'row' }, cut, btn(`Open all of ${name}`, act('play', j.id, p.from === 'original' ? 'original' : j.hasCut ? 'cut' : 'result')), el('span', { class: 'grow' }), btn('Cancel', () => { closePlayer(); draw(); })),
+      el('div', { class: 'dim' }, [`Everything in ${name} before that moment is removed.`, j.step === 'review' && 'The finished video is deleted and made again.', (p.from === 'original' ? !j.hasOriginal : !j.hasCut) && 'The original is downloaded from the HDHomeRun again first.'].filter(Boolean).join(' '))]
+      : el('div', { class: 'row' }, el('span', { class: 'grow' }), btn('Cancel', () => { closePlayer(); draw(); })));
+  p.show();
+  if (p.from === 'original' && !j.hasOriginal) [...panel.querySelectorAll('button')].find(b => b.textContent.startsWith('Open all'))?.remove();
+  return panel;
 }
 function holdButtons(j) {
-  const play = (w, t) => btn(t, act('play', j.id, w));
-  const both = () => [j.hasCut && play('cut', 'Play the first cut'), j.hasOriginal && play('original', 'Play the original')];
-  const likely = () => (j.hold.breaks || []).length ? el('div', { class: 'row start' }, el('span', {}, 'In the original, the picture goes black at'), j.hold.breaks.map(t => btn(`Cut from ${clock(t)}`, () => startAt(j, t, 'original')))) : '';
+  const play = (w, t) => btn(t, act('play', j.id, w)), find = (t, cls) => btn(t, () => openPlayer(j), cls);
+  const accept = (t, cls) => btn(t, act('decide', j.id, 'accept'), cls);
   switch (j.hold.kind) {
-    case 'preview': return [...both(), btn('Cuts are good, continue', act('decide', j.id, 'accept'), 'main'), startForm(j)];
-    case 'start': return [...both(), btn('Start is fine, continue', act('decide', j.id, 'accept')), likely(), startForm(j)];
-    case 'nocut': return [...both(), btn('Use it uncut', act('decide', j.id, 'accept')), likely(), startForm(j)];
-    case 'nocaptions': return [btn('Continue without an .srt', act('decide', j.id, 'accept'), 'main')];
-    case 'srtgone': return [btn('Continue without an .srt', act('decide', j.id, 'accept'), 'main')];
-    case 'short': return [play('original', 'Play it'), btn('Download again', act('decide', j.id, 'retry'), 'main'), btn('Use it anyway', act('decide', j.id, 'accept'))];
+    case 'preview': if (j.options.mark) return [j.hasOriginal && play('original', 'Play the original'), accept('Mark these, continue', 'main')];
+      return [j.hasCut && play('cut', 'Play the first cut'), j.hasOriginal && play('original', 'Play the original'), accept('Cuts are good, continue', 'main'), find('Change the start…')];
+    case 'start': return [find('Find the start…', 'main'), accept('Start is fine, continue')];
+    case 'nocut': if (j.options.mark) return [j.hasOriginal && play('original', 'Play the original'), accept('Use it without marks', 'main')];
+      return [find('Find the start…', 'main'), j.hasOriginal && play('original', 'Play the original'), accept('Use it uncut')];
+    case 'nocaptions': return [accept('Continue without an .srt', 'main')];
+    case 'srtgone': return [accept('Continue without an .srt', 'main')];
+    case 'short': return [play('original', 'Play it'), btn('Download again', act('decide', j.id, 'retry'), 'main'), accept('Use it anyway')];
     default: return [btn('Try again', act('decide', j.id, 'retry'), 'main')];
   }
 }
@@ -98,7 +112,7 @@ function holdButtons(j) {
 function card(j) {
   const m = j.meta, two = n => String(n).padStart(2, '0');
   const title = m.title + (m.year ? ` (${m.year})` : '') + (m.kind === 'show' && j.nameReady ? ` S${two(m.season)}E${two(m.episode)}` : '');
-  const gone = j.source === 'watch' ? 'The file in the watch folder stays.' : 'The local copy is deleted.';
+  const mark = j.options.mark && !j.options.noCut, gone = j.keep ? 'The original file stays.' : j.source === 'watch' ? 'The file in the watch folder stays.' : 'The local copy is deleted.';
   const c = el('div', { class: 'card' }, el('h3', {}, title), el('div', { class: 'dim path' }, j.name));
   if (j.step === 'done') { c.append(el('div', { class: 'dim path' }, (j.saveTo ? 'Original saved: ' : 'In your library: ') + j.stored)); if (j.warning) c.append(el('div', { class: 'hold' }, j.warning));
     if (j.offHdhr) c.append(el('div', { class: 'dim' }, 'Deleted from the HDHomeRun.')); else if (j.rec) c.append(el('div', { class: 'row' }, btn('Delete from HDHomeRun…', () => askDelete(j.rec))), deleteForm(j.rec));
@@ -107,34 +121,34 @@ function card(j) {
     el('progress', j.progress === null ? {} : { max: 1, value: j.progress }));
   else if (!j.hold && j.step !== 'review') c.append(el('div', { class: 'dim' },
     j.step === 'encode' ? (j.encodeNow || view.night ? 'Next to encode' : `Encodes at ${view.settings.nightStart}`) : STEP[j.step]));
-  if (j.hold) c.append(el('div', { class: 'hold' }, j.hold.text), el('div', { class: 'row' }, holdButtons(j)));
-  if (j.report && ['start', 'nocut', 'preview'].includes(j.hold?.kind) || j.report && j.step === 'review') c.append(el('details', { open: opened.has(j.id), on: { toggle: e => { e.target.open ? opened.add(j.id) : opened.delete(j.id); } } }, el('summary', { class: 'dim' }, 'What was cut'), el('pre', {}, j.report)));
+  // While the start is being found, the card shows nothing else, so no time from another video is on it.
+  if (player?.id === j.id && !j.running) { c.append(startPanel(j)); return c; }
+  if (j.hold) c.append(el('div', { class: 'hold' }, j.hold.kind === 'start' ? "I'm not sure where this show starts. The end of the prior program may still be at the beginning." : j.hold.text), el('div', { class: 'row' }, holdButtons(j)));
+  if (j.report && ['start', 'nocut', 'preview'].includes(j.hold?.kind) || j.report && j.step === 'review') c.append(el('details', { open: opened.has(j.id), on: { toggle: e => { e.target.open ? opened.add(j.id) : opened.delete(j.id); } } }, el('summary', { class: 'dim' }, mark ? 'What was marked' : 'What was cut (times in the original)'), el('pre', {}, j.report)));
   if (j.warning) c.append(el('div', { class: 'hold' }, j.warning));
   if (editing?.id === j.id) { c.append(nameForm(j)); return c; }
   if (!j.nameReady && !j.saveTo) c.append(el('div', { class: 'hold' }, "I can't tell the season and episode from the file name. Fill in the name before you approve it."));
   const row = el('div', { class: 'row' });
-  if (j.step === 'review' && !j.running) row.append(btn('Play', act('play', j.id, 'result')), j.hasCut && btn('Play the first cut', act('play', j.id, 'cut')) || '', j.hasOriginal && btn('Play the original', act('play', j.id, 'original')) || '', btn('Show in Finder', act('reveal', j.id, 'result')),
+  if (j.step === 'review' && !j.running) row.append(btn('Play', act('play', j.id, 'result')), btn(WIN ? 'Show in File Explorer' : 'Show in Finder', act('reveal', j.id, 'result')),
     el('span', { class: 'dim' }, `${(j.review.size / 1e6).toFixed(0)} MB${j.review.srt ? ' + .srt' : ', no .srt'}`));
-  if (j.redoable && !j.running) {
-    if (fixing !== j.id) row.append(btn('Wrong start…', () => { fixing = j.id; draw(); }));
-    else c.append(el('div', { class: 'dim' }, `Cutting again deletes this finished video and makes a new one.${j.hasCut || j.hasOriginal ? '' : ' The first cut was already deleted, so the original is downloaded again.'}`), startForm(j, btn('Cancel', () => { fixing = null; closePlayer(); draw(); })));
-  }
+  if (j.redoable && !j.running) row.append(btn('Wrong start…', () => openPlayer(j)));
   if (j.step === 'encode' && !j.running && !j.hold && !j.encodeNow && !view.night) row.append(btn('Encode now', act('encodeNow', j.id)));
-  if (!j.running && (j.hasOriginal || j.url) && (j.step === 'captions' || j.step === 'encode' || ['start', 'nocut', 'preview'].includes(j.hold?.kind))) row.append(btn('Cut again', act('recut', j.id)));
+  if (!j.running && (j.hasOriginal || j.url) && (j.step === 'captions' || j.step === 'encode' || ['start', 'nocut', 'preview'].includes(j.hold?.kind))) row.append(btn(mark ? 'Look for commercials again' : 'Cut again', act('recut', j.id)));
   if (!j.running && !j.saveTo) row.append(btn('Edit name', () => { editing = { id: j.id, meta: { ...m } }; draw(); }));
   if (!(j.running && ['deliver', 'approve'].includes(j.step))) row.append(j.step === 'review'
-    ? sure(j.id, 'Delete result', `Permanently delete this video and .srt?${j.source === 'hdhr' ? ' You can import it again from the HDHomeRun.' : j.cleaned ? ' The original was already deleted.' : ' The original in the watch folder stays.'}`, act('drop', j.id))
+    ? sure(j.id, 'Delete result', `Permanently delete this video and .srt?${j.keep ? ' The original file stays.' : j.source === 'hdhr' ? ' You can import it again from the HDHomeRun.' : j.cleaned ? ' The original was already deleted.' : ' The original in the watch folder stays.'}`, act('drop', j.id))
     : sure(j.id, 'Remove', `Stop working on this one? ${gone}`, act('drop', j.id)));
   if (j.step === 'review' && !j.running) row.append(el('span', { class: 'grow' }), el('button', { class: 'main', disabled: !j.nameReady, on: { click: act('approve', j.id) } }, 'Approve'));
   c.append(row);
   return c;
 }
 
+const openFiles = () => btn('Open files…', act('addFiles'));
 function drawQueue() {
   const s = $('#queue'), js = view.jobs, groups = [
     ['Needs you', js.filter(j => j.hold)], ['Ready to review', js.filter(j => !j.hold && (j.step === 'review' || j.step === 'approve'))],
     ['In progress', js.filter(j => !j.hold && !['review', 'approve', 'done'].includes(j.step))]];
-  const out = [];
+  const out = js.length ? [el('div', { class: 'row', style: 'margin-top:0' }, el('span', { class: 'grow' }), openFiles())] : [];
   for (const [t, list] of groups) if (list.length) {
     const wait = t === 'In progress' && list.some(j => j.step === 'encode' && !j.running && !j.encodeNow) && !view.night;
     out.push(el('h2', { class: 'row' }, t, t === 'Ready to review' && list.filter(j => j.nameReady).length > 1 && btn('Approve all', act('approveAll')), wait && btn('Encode all now', act('encodeNow', null))), ...list.map(card));
@@ -142,7 +156,7 @@ function drawQueue() {
   const done = js.filter(j => j.step === 'done').reverse();
   if (done.length) out.push(el('h2', { class: 'row' }, 'Finished', btn('Clear this list', act('clearDone'))), ...done.map(card));
   if (!js.length) out.push(el('div', { class: 'card' }, el('h3', {}, 'No recordings yet'), el('div', { class: 'dim' },
-    view.settings.watchDir ? 'New recordings in your watch folder show up here. You can also import from the HDHomeRun.' : 'Pick recordings in the Import tab, or choose a watch folder in Settings.')));
+    view.settings.watchDir ? 'New recordings in your watch folder show up here. You can also import from the HDHomeRun.' : 'Pick recordings in the Import tab, or choose a watch folder in Settings.'), el('div', { class: 'row' }, openFiles(), el('span', { class: 'dim' }, 'Work on .ts and .mpg recordings you already have. Files you open are never deleted.'))));
   s.replaceChildren(...out);
 }
 
@@ -222,6 +236,23 @@ async function load() {
   loading = false; draw();
 }
 
+const MARKS = 'Marked commercials stay in the video as chapters, so a player that shows chapters can jump past them.';
+const COMMERCIALS = { cut: { cutCommercials: true, markOnly: false }, mark: { cutCommercials: true, markOnly: true }, leave: { cutCommercials: false, markOnly: false } };
+function commercials(s, set) {
+  const n = el('select', { ariaLabel: 'Commercials', on: { change: e => set(COMMERCIALS[e.target.value]) } }, [['cut', 'Remove them'], ['mark', 'Leave them in, marked as chapters'], ['leave', 'Leave them alone']].map(([v, t]) => el('option', { value: v }, t)));
+  n.value = !s.cutCommercials ? 'leave' : s.markOnly ? 'mark' : 'cut'; return n;
+}
+// The tools list, for Settings and for setup.
+const line = (ok, name, no) => el('div', { class: ok ? 'ok' : '' }, `${ok ? '✓' : '✗'} ${name}${ok ? '' : ': ' + no}`);
+const installing = () => view.installing === null ? '' : `Downloading, ${Math.floor(view.installing * 100)}%`;
+async function install() { const p = call('installFfmpeg'); await refresh(true); try { await p; } catch {} await refresh(true); checkTools(); }
+function windowsTools(t) {
+  if (!t) return [el('div', { class: 'dim' }, 'Checking…')];
+  const ok = t.ffmpeg && t.comskip;
+  return [line(t.python, 'Python', 'missing from the app folder. Extract the whole .zip again'), line(t.ffmpeg, 'FFmpeg', 'not downloaded yet'), line(t.comskip, 'Comskip', 'goes in place with FFmpeg'),
+    ok ? '' : el('div', { class: 'dim' }, "FFmpeg is a 92 MB download from the FFmpeg builds project on GitHub. It goes in Clean Sweep's own folder and nothing else on this PC changes."),
+    el('div', { class: 'row' }, el('span', { id: 'installing' }, installing()), view.installing !== null ? '' : btn('Check again', checkTools), !ok && view.installing === null ? btn('Download the tools', install, 'main') : '')];
+}
 function drawSettings() {
   const s = view.settings;
   const save = async change => { try { await call('setSettings', change); } catch {} await refresh(true); };
@@ -229,7 +260,7 @@ function drawSettings() {
     el('div', { class: 'row' }, el('span', { class: 'grow path' }, s[k] || 'Not chosen yet'),
       s[k] && btn('Clear', () => save({ [k]: '' })), btn('Choose…', async () => { const p = await call('pickFolder', s[k]); if (p) save({ [k]: p }); })));
   const time = k => el('input', { type: 'time', value: s[k], on: { change: e => e.target.value && save({ [k]: e.target.value }) } });
-  const t = toolsState, line = (ok, name, no) => el('div', { class: ok ? 'ok' : '' }, `${ok ? '✓' : '✗'} ${name}${ok ? '' : ': ' + no}`);
+  const t = toolsState;
   const choose = (k, options) => { const n = el('select', { on: { change: e => save({ [k]: e.target.value }) } }, ...options.map(([v, t]) => el('option', { value: v }, t))); n.value = s[k]; return n; };
   const tick = (k, t) => el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: s[k], on: { change: e => save({ [k]: e.target.checked }) } }), t);
   const addr = el('input', { class: 'grow', id: 'addr', value: s.hdhr });
@@ -237,10 +268,10 @@ function drawSettings() {
     el('div', { class: 'card row', style: 'margin-top:0' }, el('span', { class: 'grow' }, 'New here, or starting over?'), btn('Run setup again', startSetup)),
     folder('watchDir', 'Watch folder', 'New recordings here are processed, then deleted as set below.'),
     folder('reviewDir', 'Review folder', 'Finished videos wait here until you approve them.'),
-    folder('libraryShows', 'Library folder for TV shows', 'Approved shows move here, in Show/Season folders named for Jellyfin and Plex. It can be on this Mac, an external drive or a network drive.'),
+    folder('libraryShows', 'Library folder for TV shows', 'Approved shows move here, in Show/Season folders named for Jellyfin and Plex. It can be on ' + HERE + ', an external drive or a network drive.'),
     folder('libraryMovies', 'Library folder for movies', 'Only needed if you record movies.'),
     folder('downloadDir', 'Folder for original recordings', 'Download original saves here. Clean Sweep never changes or deletes what it saved.'),
-    folder('workDir', 'Work folder', 'Recordings are worked on here, and it needs the most free space. If none is chosen, Clean Sweep uses its own folder on this Mac.'),
+    folder('workDir', 'Work folder', 'Recordings are worked on here, and it needs the most free space. If none is chosen, Clean Sweep uses its own folder on ' + HERE + '.'),
     el('div', { class: 'card' }, el('h3', {}, 'HDHomeRun'), el('div', { class: 'dim' }, 'The address of the device that keeps your recordings.'), el('div', { class: 'row' }, addr, btn('Find it', async () => { toast('Looking…', true); try { const f = await call('findDevices'); const d = f.devices.filter(x => x.records); if (d.length === 1) { await save({ hdhr: d[0].address }); toast(`Found ${d[0].name} at ${d[0].address}.`, true); } else toast(d.length ? 'Found: ' + d.map(x => `${x.name} ${x.address}`).join(', ') + '. Type the one to use.' : 'No HDHomeRun with recordings answered.'); } catch {} }), btn('Save', () => save({ hdhr: addr.value })))),
     el('div', { class: 'card' }, el('h3', {}, 'Encoding'), el('div', { class: 'dim' }, 'Used for every encode that starts from now on.'),
       el('div', { class: 'row', style: 'align-items:flex-end' },
@@ -250,14 +281,15 @@ function drawSettings() {
     el('div', { class: 'card row', style: 'margin-top:0' }, el('div', { class: 'grow' }, el('h3', {}, 'Finding commercials'),
       el('div', { class: 'dim' }, Object.keys(view.comskip).length ? `${Object.keys(view.comskip).length} Comskip setting(s) changed` : "Using Comskip's own settings")), btn('Comskip settings…', () => { tab = 'comskip'; tune = null; draw(); })),
     el('div', { class: 'card' }, el('h3', {}, 'Cutting and deleting'),
-      tick('cutCommercials', 'Remove commercials'), tick('checkCuts', 'Preview: show me the cuts before anything is encoded or deleted'),
+      el('div', { class: 'row' }, 'Commercials', commercials(s, save)), el('div', { class: 'dim' }, 'Applies to recordings added from now on. ' + MARKS),
+      tick('checkCuts', 'Preview: show me the cuts before anything is encoded or deleted'),
       el('div', { class: 'row' }, 'Until I approve a video, keep', choose('deleteWhen', [['done', 'only the first cut'], ['approved', 'the first cut and the original recording']])),
       el('div', { class: 'row' }, 'Pause new work when free space is below', el('input', { class: 'num', type: 'number', min: 0, value: s.minFreeGB, on: { change: e => save({ minFreeGB: e.target.value }) } }), 'GB')),
     el('div', { class: 'card' }, el('h3', {}, 'Encode between'), el('div', { class: 'dim' }, 'No new encode starts after the end time, but one already running finishes.'), el('div', { class: 'row' }, time('nightStart'), 'and', time('nightEnd'))),
-    el('div', { class: 'card' }, el('h3', {}, 'Tools on this Mac'), t ? [
+    el('div', { class: 'card' }, el('h3', {}, `Tools on ${HERE}`), WIN ? windowsTools(t) : [t ? [
       line(t.brew, 'Homebrew', 'install it from brew.sh, then check again'), line(t.python, 'Python 3', 'not found'),
       line(t.ffmpeg, 'ffmpeg with AV1', t.brew ? 'not found' : 'needs Homebrew first'), line(t.comskip, 'Comskip', 'installs itself with the first recording')] : el('div', { class: 'dim' }, 'Checking…'),
-      el('div', { class: 'row' }, btn('Check again', checkTools), t && t.brew && !t.ffmpeg && btn('Install ffmpeg', async () => { toolsState = null; draw(); try { await call('installFfmpeg'); } catch {} checkTools(); }))));
+      el('div', { class: 'row' }, btn('Check again', checkTools), t && t.brew && !t.ffmpeg && btn('Install ffmpeg', async () => { toolsState = null; draw(); try { await call('installFfmpeg'); } catch {} checkTools(); }))]));
 }
 const LOOK = [[1, 'Black or plain-color frames'], [2, 'Channel logo'], [4, 'Scene changes'], [8, 'Resolution changes'], [16, 'Closed captions'], [32, 'Aspect ratio changes'], [64, 'Silence']];
 const HELP = {
@@ -314,22 +346,27 @@ function drawAutomate() {
     [!!auto.length || !!s.watchDir, 'Something brings them in by itself (a show on the Always import list, or a watch folder)'],
     ...(downloads ? [[!!s.downloadDir, 'A folder for original recordings is chosen']] : []), ...(!makes ? [] : [[!!s.reviewDir && !!s.libraryShows, 'Review and library folders are chosen'], [s.autoApprove, 'Finished videos move to the library without asking'], [!s.checkCuts, 'Preview is off in Settings']])];
   const cli = info ? info.cli : '…', q = t => `"${t.replace(/(["\\$`])/g, '\\$1')}"`;
+  const wcli = `"${cli}"`;
   $('#automate').replaceChildren(
     el('div', { class: 'card' }, el('h3', {}, 'Set and forget'), el('div', { class: 'dim' }, 'When every line has a check, new recordings are handled from start to finish while the app is open. Try a few with review on first.'),
       ...ready.map(([ok, t]) => el('div', { class: ok ? 'ok' : 'dim' }, `${ok ? '✓' : '○'} ${t}`)),
       el('div', { class: 'gap' }, tick('autoApprove', 'Move finished videos to the library without asking me'),
         el('div', { class: 'dim' }, 'A recording that looks off is set aside with its original kept, and the rest go through.'),
-        tick('keepAwake', 'Keep this Mac awake while Clean Sweep is open'))),
+        tick('keepAwake', 'Keep ' + HERE + ' awake while Clean Sweep is open'))),
     autoCard(auto),
+    WIN ? el('div', { class: 'card' }, el('h3', {}, 'Open when you sign in'), el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: atLogin, on: { change: async e => { try { await call('setAtLogin', e.target.checked); } catch {} atLogin = await call('atLogin'); draw(); } } }), 'Open Clean Sweep when I sign in to Windows'),
+      el('div', { class: 'dim' }, 'Clean Sweep works while its window is open or minimized. Closing the window stops it. If you move the Clean Sweep folder, turn this off and on again.')) :
     el('div', { class: 'card' }, el('h3', {}, 'Open when you log in'), el('div', {}, 'In Apple menu > System Settings > General > Login Items & Extensions, click the Add button below the list, choose Clean Sweep, then click Add.'), el('div', { class: 'row' }, btn("Apple's instructions", act('open', 'login')))),
     el('div', { class: 'card' }, el('h3', {}, 'Command line'),
       info?.moved && el('div', { class: 'hold' }, 'Move Clean Sweep to your Applications folder and open it again first. macOS is running it from a temporary place, so this path would stop working.'),
+      ...(WIN ? [el('div', {}, 'With the app open, paste this into Command Prompt. The other commands work the same way:'), code(`${wcli} status\n${wcli} recordings --shows --find "columbo"\n${wcli} import --show "Columbo"\n${wcli} encode all\n${wcli} approve all`), el('div', { class: 'dim' }, `${wcli} help lists every command. Add --json to use the answers in a script.`)] : [
       el('div', {}, 'Paste this into Terminal once, so you can type cleansweep from anywhere:'), code(`ln -sf ${q(cli)} "$(brew --prefix)/bin/cleansweep"`),
       el('div', {}, 'Then, with the app open:'),
       code('cleansweep status\ncleansweep recordings --shows --find "columbo"\ncleansweep import --show "Columbo"\ncleansweep import --show "Columbo" --original\ncleansweep auto add "Columbo"\ncleansweep encode all\ncleansweep approve all\ncleansweep history'),
-      el('div', { class: 'dim' }, 'cleansweep help lists every command. Add --json to use the answers in a script.')),
+      el('div', { class: 'dim' }, 'cleansweep help lists every command. Add --json to use the answers in a script.')])),
     el('div', { class: 'card' }, el('h3', {}, 'Example script'),
       el('div', {}, 'This does everything there is to do and then stops, encodes included. Quit the app before you run it. It uses the same settings as the app.'),
+      WIN ? code(`@echo off\nrem Import new recordings of Always import shows, cut, encode and file them.\ncall ${wcli} run --once\nif errorlevel 2 (echo Some recordings need you. Open Clean Sweep to see them.) else if errorlevel 1 (echo Something went wrong. See the message above.) else (echo All done.)`) :
       code(`#!/bin/zsh\n# Import new recordings of Always import shows, cut, encode and file them.\n${q(cli)} run --once\ncase $? in\n  0) echo "All done." ;;\n  2) echo "Some recordings need you. Open Clean Sweep to see them." ;;\n  *) echo "Something went wrong. See the message above." ;;\nesac`)),
     el('div', { class: 'card' }, el('h3', {}, 'History'), past === null ? el('div', { class: 'dim' }, 'Loading…') : past.length ? past.map(h => el('div', { class: 'rec' }, el('div', { class: 'grow' }, el('div', { class: 'path' }, [h.event[0].toUpperCase() + h.event.slice(1), h.name].filter(Boolean).join(' · ')), el('div', { class: 'dim path' }, new Date(h.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + (h.detail ? ' · ' + h.detail : ''))))) : el('p', { class: 'dim' }, 'Nothing yet.')));
 }
@@ -342,9 +379,9 @@ function drawAbout() {
       el('p', {}, `Designed by ${info?.author || ''}, coded by Claude, an AI model made by Anthropic. Free to use and change under the MIT license.`),
       el('p', {}, 'Clean Sweep is a free, independent add-on for people who own an HDHomeRun. It is not made, endorsed or supported by Silicondust, and it is not affiliated with them. HDHomeRun is their product and trademark.')),
     el('div', { class: 'card' }, el('h3', {}, 'Built with open source'),
-      credit('Comskip', 'comskip', 'Finds the commercials. GNU GPL version 2. Installed separately the first time it is needed.'),
-      credit('FFmpeg', 'ffmpeg', 'Reads, cuts and encodes video and audio, using SVT-AV1, x264, x265 and LAME. Installed separately through Homebrew, under each project\'s own license.'),
-      credit('Homebrew', 'homebrew', 'Installs the tools above. BSD 2-Clause.'),
+      credit('Comskip', 'comskip', 'Finds the commercials. GNU GPL version 2 or later. ' + (WIN ? 'Comes with Clean Sweep as a separate program, with its source code in the license files.' : 'Installed separately the first time it is needed.')),
+      credit('FFmpeg', 'ffmpeg', 'Reads, cuts and encodes video and audio, using SVT-AV1, x264, x265 and LAME. Installed separately ' + (WIN ? 'from the FFmpeg builds project' : 'through Homebrew') + ', under each project\'s own license.'),
+      WIN ? credit('Python', null, 'Runs the steps that cut and encode. Python Software Foundation License. Comes with Clean Sweep.') : credit('Homebrew', 'homebrew', 'Installs the tools above. BSD 2-Clause.'),
       credit(`Electron ${info?.electron || ''}`, 'electron', 'Runs the app window. MIT. Includes Chromium and Node.js.'),
       el('div', { class: 'row' }, btn('Show license files', act('licenses')))),
     el('div', { class: 'card' }, el('h3', {}, 'Documentation used'), credit('HDHomeRun DVR', 'hdhomerun', 'How recordings are listed and devices are found, as published by Silicondust.'), credit('Jellyfin', 'jellyfin', 'How shows and movies are named.'), credit('Plex', 'plex', 'How shows and movies are named.')));
@@ -366,23 +403,23 @@ function drawSetup() {
     ['Where are your recordings?', () => {
       if (!w.found && !w.looking) setTimeout(look);
       const d = (w.found?.devices || []);
-      return [el('p', { class: 'dim' }, 'Clean Sweep looks for any HDHomeRun that keeps recordings: SCRIBE, SERVIO, FLEX with a drive, or the HDHomeRun record engine on a computer or network drive. If macOS asks, allow it to find devices on your local network.'),
+      return [el('p', { class: 'dim' }, 'Clean Sweep looks for any HDHomeRun that keeps recordings: SCRIBE, SERVIO, FLEX with a drive, or the HDHomeRun record engine on a computer or network drive. ' + (WIN ? '' : 'If macOS asks, allow it to find devices on your local network.')),
         w.looking ? el('p', {}, 'Looking…') : '', ...d.filter(x => x.records).map(x => radio('hdhr', x.address, `${x.name} ${x.model}`.trim(), x.address)),
         !w.looking && w.found && !d.some(x => x.records) ? el('div', { class: 'hold' }, d.length ? 'An HDHomeRun answered, but it does not keep recordings.' : 'None answered. You can type its address, or leave this empty and use a watch folder.') : '',
         el('div', { class: 'row' }, 'Address', el('input', { class: 'grow', id: 'w-addr', value: v.hdhr, on: { input: e => { v.hdhr = e.target.value; } } }), btn('Look again', look))];
     }],
     ['What should Clean Sweep do?', () => [radio('mode', 'process', 'Process recordings', 'Save the captions, encode the video, and name it for your library.'), radio('mode', 'download', 'Only download the originals', 'Copy untouched recordings from the HDHomeRun to a folder.'), el('p', { class: 'dim' }, 'Shows you add to Always import start with this choice. You can change it for each show in the Automate tab.'),
-      only ? '' : el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: v.cutCommercials, on: { change: e => set('cutCommercials', e.target.checked) } }), 'Remove commercials')]],
+      only ? '' : [el('div', { class: 'row' }, 'Commercials', commercials(v, c => { Object.assign(v, c); draw(); })), el('div', { class: 'dim' }, MARKS)]].flat()],
     ['Where should things go?', () => only ? [folder('downloadDir', 'Original recordings', 'Not chosen yet')] : [
-      folder('workDir', 'Work on recordings in', "Clean Sweep's own folder on this Mac"), folder('reviewDir', 'Finished videos wait in', 'Not chosen yet'),
+      folder('workDir', 'Work on recordings in', `Clean Sweep's own folder on ${HERE}`), folder('reviewDir', 'Finished videos wait in', 'Not chosen yet'),
       folder('libraryShows', 'Approved TV shows go to', 'Not chosen yet'), folder('libraryMovies', 'Approved movies go to', 'Not chosen yet'),
       folder('watchDir', 'Also process files that appear in (optional)', 'No watch folder')]],
     ...(only ? [] : [['Do you want to check the results?', () => [
       el('div', {}, 'When a video is finished'), radio('autoApprove', false, 'Let me review it first', 'Recommended until you trust the results.'), radio('autoApprove', true, 'Move it to my library without asking', 'Recordings that look off are still set aside for you.'),
-      el('div', { class: 'gap' }, v.autoApprove ? 'Until the video is in my library, keep' : 'Until I approve the video, keep'), radio('deleteWhen', 'approved', 'The first cut and the original recording', 'Safest. Uses the most space.'), radio('deleteWhen', 'done', 'Only the first cut', 'The original on this Mac is deleted as soon as the video is finished. The recording on the HDHomeRun stays.')]]]),
-    ['Tools on this Mac', () => { const t = toolsState; return [el('p', { class: 'dim' }, 'Clean Sweep uses these free tools.'), ...(t ? [
+      el('div', { class: 'gap' }, v.autoApprove ? 'Until the video is in my library, keep' : 'Until I approve the video, keep'), radio('deleteWhen', 'approved', 'The first cut and the original recording', 'Safest. Uses the most space.'), radio('deleteWhen', 'done', 'Only the first cut', 'The original on ' + HERE + ' is deleted as soon as the video is finished. The recording on the HDHomeRun stays.')]]]),
+    [`Tools on ${HERE}`, () => { const t = toolsState; return [el('p', { class: 'dim' }, 'Clean Sweep uses these free tools.'), ...(WIN ? windowsTools(t) : [...(t ? [
       el('div', { class: t.brew ? 'ok' : '' }, `${t.brew ? '✓' : '✗'} Homebrew${t.brew ? '' : ': install it from brew.sh, then check again'}`), el('div', { class: t.ffmpeg ? 'ok' : '' }, `${t.ffmpeg ? '✓' : '✗'} ffmpeg`), el('div', { class: t.comskip ? 'ok' : 'dim' }, `${t.comskip ? '✓' : '○'} Comskip${t.comskip ? '' : ': installs itself with the first recording'}`)] : [el('p', {}, 'Checking…')]),
-      el('div', { class: 'row' }, !t?.brew ? btn('Open brew.sh', act('open', 'homebrew')) : '', btn('Check again', checkTools), t?.brew && !t.ffmpeg ? btn('Install ffmpeg', async () => { toolsState = null; draw(); try { await call('installFfmpeg'); } catch {} checkTools(); }) : '')]; }],
+      el('div', { class: 'row' }, !t?.brew ? btn('Open brew.sh', act('open', 'homebrew')) : '', btn('Check again', checkTools), t?.brew && !t.ffmpeg ? btn('Install ffmpeg', async () => { toolsState = null; draw(); try { await call('installFfmpeg'); } catch {} checkTools(); }) : '')])]; }],
   ];
   w.step = Math.min(w.step, steps.length - 1);
   const [head, body] = steps[w.step], last = w.step === steps.length - 1;
@@ -404,7 +441,7 @@ function draw() {
   if (view.lowSpace) b.push(el('div', { class: 'hold card' }, view.lowSpace));
   if (view.watchProblem) b.push(el('div', { class: 'hold card' }, view.watchProblem));
   if (view.existing) b.push(el('div', { class: 'card row', style: 'margin-top:0' }, el('span', { class: 'grow' }, `${view.existing} recording${view.existing > 1 ? 's were' : ' was'} already in the watch folder and left alone. If you process them, each original is deleted ${view.settings.deleteWhen === 'done' ? 'once its video is done' : 'after its video is approved'}.`), btn('Process them', act('processExisting'))));
-  if (toolsState && !(toolsState.ffmpeg && toolsState.python && (toolsState.comskip || toolsState.brew)) && !['settings', 'setup'].includes(tab)) b.push(el('div', { class: 'hold card' }, 'Some tools are missing on this Mac. See the bottom of Settings.'));
+  if (toolsState && !(toolsState.ffmpeg && toolsState.python && (toolsState.comskip || toolsState.brew)) && view.installing === null && !['settings', 'setup'].includes(tab)) b.push(el('div', { class: 'hold card' }, `Some tools are missing on ${HERE}. See the bottom of Settings.`));
   document.querySelector('nav').hidden = tab === 'setup';
   $('#banner').replaceChildren(...(tab === 'setup' ? [] : b));
   ({ queue: drawQueue, hdhr: drawHdhr, settings: drawSettings, comskip: drawComskip, automate: drawAutomate, about: drawAbout, setup: drawSetup })[tab]();
@@ -413,6 +450,7 @@ function draw() {
 }
 async function refresh(force) {
   view = await call('view');
+  if ($('#installing')) $('#installing').textContent = installing();
   // Leave a form alone while someone is typing or choosing in it.
   if (!force && ((editing || player || removing) && tab === 'queue' || tab !== 'queue')) return;
   if (pressed) { late = true; return; }    // replacing a button mid-click would lose the click
@@ -422,7 +460,7 @@ let pressed = false, late = false;
 addEventListener('pointerdown', () => { pressed = true; }, true);
 // Only the window's own blur counts: pressing a button also blurs the field that was being typed in, and that comes before the click.
 for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, ev => (e !== 'blur' || ev.target === window) && setTimeout(() => { pressed = false; if (late) { late = false; refresh(false); } }, 0), true);
-document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => { closePlayer(); removing = null; tab = b.dataset.tab; confirming = null; draw(); if (tab === 'hdhr' && !recs) load(); if (tab === 'automate') { past = null; call('history').then(h => { past = h; draw(); }, () => {}); } }));
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => { closePlayer(); removing = null; tab = b.dataset.tab; confirming = null; draw(); if (tab === 'hdhr' && !recs) load(); if (tab === 'automate') { if (WIN) call('atLogin').then(v => { atLogin = v; draw(); }, () => {}); past = null; call('history').then(h => { past = h; draw(); }, () => {}); } }));
 app.onChange(() => refresh(false));
 call('about').then(a => { info = a; draw(); });
 refresh(true).then(() => { if (!view.settings.setupDone) startSetup(); });

@@ -73,7 +73,7 @@ def audio_options(video, audio):
     return opts + ["-b:a", "384k" if max(channels or [2]) > 2 else "192k"]
 
 
-def encode(video, result, tmp, kind, audio):
+def encode(video, result, tmp, kind, audio, chapters=None):
     ext = os.path.splitext(result)[1]
     encoder, options = VIDEO[kind]
     have = out(["ffmpeg", "-hide_banner", "-encoders"])
@@ -86,6 +86,7 @@ def encode(video, result, tmp, kind, audio):
         extra = ["-movflags", "+faststart"] + (["-tag:v", "hvc1"] if kind == "h265" else [])
     print("\nEncoding. ffmpeg shows its progress below.", flush=True)
     r = subprocess.run(["ffmpeg", "-v", "error", "-stats", "-nostdin", "-i", video,
+                        *(["-f", "ffmetadata", "-i", chapters, "-map_chapters", "1"] if chapters else []),
                         "-map", "0:v:0", "-map", "0:a", "-sn", "-dn", "-vf", "sidedata=mode=delete:type=A53_CC,bwdif=mode=send_frame:deint=interlaced",
                         "-c:v", encoder, *options, *audio_options(video, audio), *extra, new])
     if r.returncode:
@@ -117,6 +118,11 @@ def main():
             stop("unknown choice: %s %s" % (args[0], args[1]))
         picked[args[0]] = args[1]
         args = args[2:]
+    named = chapters = None
+    if args[:1] == ["--chapters"] and len(args) > 2:
+        chapters, args = os.path.abspath(args[1]), args[2:]
+    if args[:1] == ["--as"] and len(args) > 2:     # read one file, but name the result after another
+        named, args = os.path.abspath(args[1]), args[2:]
     if len(args) != 1 or args[0].startswith("-"):
         sys.exit(__doc__)
     video = os.path.abspath(os.path.expanduser(args[0]))
@@ -125,14 +131,17 @@ def main():
     for tool in ("ffmpeg", "ffprobe"):
         if not shutil.which(tool):
             stop(tool + " was not found.")
-    base = os.path.splitext(video)[0]
+    base = os.path.splitext(named or video)[0]
     result = base + "." + picked["--format"]
     if os.path.exists(result):
         stop("this file already exists, so nothing was done:\n  " + result)
-    if not probe(video, "stream=codec_name", "-select_streams", "a"):
+    sound = probe(video, "stream=codec_name", "-select_streams", "a")
+    if not sound:
         stop("this recording has no audio track.")
+    if "ac4" in sound:
+        stop("the sound in this recording is Dolby AC-4, which ATSC 3.0 channels use. FFmpeg can't read or copy it yet, so this recording can't be processed.")
     with tempfile.TemporaryDirectory() as tmp:
-        encode(video, result, tmp, picked["--video"], picked["--audio"])
+        encode(video, result, tmp, picked["--video"], picked["--audio"], chapters)
     print("\nThe recording was not changed.")
 
 

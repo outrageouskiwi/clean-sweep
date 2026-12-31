@@ -23,13 +23,15 @@ const wait=t=>new Promise(r=>setTimeout(r,t));const shot=async f=>fs.writeFileSy
 const click=t=>ev(`(()=>{const b=[...document.querySelectorAll('button')].filter(b=>b.offsetParent&&b.textContent===${JSON.stringify(t)});b[0]?.click();return b.length})()`);
 await c('Runtime.enable');await c('Log.enable');await wait(1500);await shot('s1.png');
 console.log('delete',await click('Delete result'));await wait(200);console.log('confirm shown',await ev("document.body.innerText.includes('Permanently delete')"),await click('Cancel'));
-await ev("document.querySelector('#sec-\\\\31 ').value='53'");
-await wait(300);await shot('p1.png');console.log('watch',await click('Watch and pick'));for(let i=0;i<60&&!await ev("!!document.querySelector('video')?.duration");i++)await wait(300);
-await wait(1200);console.log('player',await ev("(()=>{const v=document.querySelector('video');return JSON.stringify({d:v.duration,t:v.currentTime,e:v.error&&v.error.message,w:v.videoWidth})})()"));
-await click('the original');await wait(200);await click('Watch and pick');for(let i=0;i<60&&!await ev("!!document.querySelector('video')?.duration");i++)await wait(300);console.log('go',await click('0:53 and quiet'));await wait(500);await click('+1 s');await wait(700);console.log('at',await ev("document.querySelector('video').currentTime"));await shot('p2.png');
-await click('Close');await wait(200);console.log('closed',await ev("!document.querySelector('video')"),fs.readdirSync(D+'/clips').length);
+const loaded=async()=>{for(let i=0;i<60&&!await ev("document.querySelector('video')?.duration>0");i++)await wait(300)};const inp="document.querySelector('input[id^=sec-]')";const text=()=>ev("document.querySelector('.panel').innerText");
+await c('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'dark'}]});await wait(200);await shot('n1.png');console.log('open',await click('Find the start…'));await loaded();await wait(900);
+console.log('player',await ev("(()=>{const v=document.querySelector('video');return JSON.stringify({d:v.duration,t:v.currentTime,w:v.videoWidth})})()"));await shot('n2.png');
+await click('Original');await wait(100);console.log('switching:',await ev("document.querySelector('.banner').textContent"));await loaded();await click('0:53');await wait(500);await click('+1 s');await wait(600);console.log('at',await ev("document.querySelector('video').currentTime"));await shot('n3.png');console.log(await text());
+await ev(inp+".value='1:05'");await click('Go');await wait(500);console.log('typed',await ev("document.querySelector('video').currentTime"),await ev("document.querySelector('.big').textContent"));await ev(inp+".value='9:10'");await click('Go');await wait(300);console.log('past',await ev("document.querySelector('.big').textContent"),(await text()).includes('past the part'));
+await click('✓ Original');await click('First cut');await loaded();console.log('field cleared',JSON.stringify(await ev(inp+".value")));
+await click('Cancel');await wait(300);console.log('closed',await ev("!document.querySelector('video')"),fs.readdirSync(D+'/clips').length);
 
-await click('Wrong start…');await wait(200);console.log('redo form',await ev("document.body.innerText.includes('Cutting again deletes')"));await shot('s2.png');await click('Edit name');await wait(200);await click('Cancel');
+await click('Wrong start…');await loaded();await wait(700);console.log('redo',await ev("document.querySelector('.banner').textContent"),(await text()).includes('deleted and made again'));await shot('n4.png');await click('Cancel');await wait(200);await c('Emulation.setEmulatedMedia',{features:[]});await click('Edit name');await wait(200);await click('Cancel');
 await click('Import');await wait(1000);
 const showBtn=t=>ev(`[...document.querySelectorAll('button.show')].find(b=>b.textContent.includes('${t}')).click()`);
 console.log('shows',await ev("[...document.querySelectorAll('button.show')].map(b=>b.textContent).join('|')"));

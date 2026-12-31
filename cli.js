@@ -1,10 +1,10 @@
 'use strict';
-const path = require('path'), os = require('os'), fs = require('fs');
+const path = require('path'), fs = require('fs');
 const { send, serve } = require('./lib/control');
 const { Engine } = require('./lib/engine');
 const names = require('./lib/names'), hdhr = require('./lib/hdhr'), discover = require('./lib/discover');
-// The same folder the app uses. It keeps the app's first name so older settings carry over.
-const DATA = process.env.DVR_DATA || path.join(os.homedir(), 'Library', 'Application Support', 'DVR Cleanup');
+const { WIN, HERE, dataDir } = require('./lib/platform');
+const DATA = dataDir(), STOP = WIN ? 'Ctrl+C' : 'Control-C';
 
 const HELP = `Clean Sweep ${require('./package.json').version}
 
@@ -21,7 +21,7 @@ Bring in
   import ID ...                Import recordings by the ID that "recordings" shows
   import --show "TITLE"        Import every recording of one show
       --original               With either: only download the untouched recording
-  add FILE ...                 Process files from this Mac
+  add FILE ...                 Process files from ${HERE}
   auto                         Shows on the Always import list, and what happens to each
   auto add "TITLE" [--original]  Add a show, or change it. With --original, only download the original
   auto remove "TITLE"          Take it off the list
@@ -45,7 +45,7 @@ Settings
   comskip NAME VALUE           Change one ("comskip reset" clears them all)
 
 Without the app window
-  run                          Keep working until you press Control-C
+  run                          Keep working until you press ${STOP}
   run --once                   Do everything there is to do now, encodes included, then stop
 
 Add --json to status, recordings, history, settings, comskip, auto or find for scripts.
@@ -151,7 +151,7 @@ async function run(once) {
   await e.start();
   for (const j of e.view().jobs) if (j.step === 'done') last.set(j.id, 'done');
   try {
-    if (!once) { stamp('Running. Press Control-C to stop.'); await end; return; }
+    if (!once) { stamp(`Running. Press ${STOP} to stop.`); await end; return; }
     await e.poll(true);
     if (e.pollProblem) stamp(e.pollProblem);
     const quiet = Date.now() + e.settleMs + e.tickMs * 3;      // long enough to notice files in the watch folder
