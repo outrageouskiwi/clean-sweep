@@ -11,7 +11,7 @@ function el(tag, props = {}, ...kids) {
     if (k === 'on') for (const [e, f] of Object.entries(v)) n.addEventListener(e, f);
     else if (k === 'class') n.className = v; else n[k] = v;
   }
-  n.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
+  n.append(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false));
   return n;
 }
 const btn = (text, f, cls = '') => el('button', { class: cls, on: { click: f } }, text);
@@ -104,6 +104,7 @@ function holdButtons(j) {
       return [find('Find the start…', 'main'), j.hasOriginal && play('original', 'Play the original'), accept('Use it uncut')];
     case 'nocaptions': return [accept('Continue without an .srt', 'main')];
     case 'sound': return [j.hasOriginal && play('original', 'Play the original'), accept('Continue with the gaps', 'main')];
+    case 'oddcaptions': return [btn('Continue without an .srt', act('decide', j.id, 'nosrt'), 'main'), accept('Use these captions')];
     case 'srtgone': return [accept('Continue without an .srt', 'main')];
     case 'short': return [play('original', 'Play it'), btn('Download again', act('decide', j.id, 'retry'), 'main'), accept('Use it anyway')];
     default: return [btn('Try again', act('decide', j.id, 'retry'), 'main')];
@@ -114,14 +115,14 @@ function card(j) {
   const m = j.meta, two = n => String(n).padStart(2, '0');
   const title = m.title + (m.year ? ` (${m.year})` : '') + (m.kind === 'show' && j.nameReady ? ` S${two(m.season)}E${two(m.episode)}` : '');
   const mark = j.options.mark && !j.options.noCut, gone = j.keep ? 'The original file stays.' : j.source === 'watch' ? 'The file in the watch folder stays.' : 'The local copy is deleted.';
-  const c = el('div', { class: 'card' }, el('h3', {}, title), el('div', { class: 'dim path' }, j.name), j.auto ? el('div', { class: 'dim' }, 'Brought in by Always import') : '', j.sound?.layout ? el('div', { class: 'dim' }, `ATSC 3.0 sound: Dolby AC-4 converted to AC-3, ${j.sound.layout}`) : '');
+  const c = el('div', { class: 'card' }, el('h3', {}, title), el('div', { class: 'dim path' }, j.name), j.auto ? el('div', { class: 'dim' }, 'Brought in by Always import') : '', j.sound?.layout ? el('div', { class: 'dim' }, `ATSC 3.0 sound: Dolby AC-4 converted to AC-3, ${j.sound.layout}`) : '', j.keepsPicture && ['encode', 'deliver', 'review'].includes(j.step) ? el('div', { class: 'dim' }, 'Picture: already HEVC (H.265), so it is kept as it is') : '');
   if (j.step === 'done') { c.append(el('div', { class: 'dim path' }, (j.saveTo ? 'Original saved: ' : 'In your library: ') + j.stored)); if (j.warning) c.append(el('div', { class: 'hold' }, j.warning));
     if (j.offHdhr) c.append(el('div', { class: 'dim' }, 'Deleted from the HDHomeRun.')); else if (j.rec) c.append(el('div', { class: 'row' }, btn('Delete from HDHomeRun…', () => askDelete(j.rec))), deleteForm(j.rec));
     return c; }
-  if (j.running) c.append(el('div', {}, [DOING[j.step], j.note, j.progress !== null && Math.floor(j.progress * 100) + '%'].filter(Boolean).join(' · ')),
+  if (j.running) c.append(el('div', {}, [j.step === 'encode' && j.keepsPicture ? 'Making the video' : DOING[j.step], j.note, j.progress !== null && Math.floor(j.progress * 100) + '%'].filter(Boolean).join(' · ')),
     el('progress', j.progress === null ? {} : { max: 1, value: j.progress }));
   else if (!j.hold && j.step !== 'review') c.append(el('div', { class: 'dim' },
-    j.step === 'encode' ? (j.encodeNow || view.night ? 'Next to encode' : `Encodes at ${view.settings.nightStart}`) : STEP[j.step]));
+    j.step === 'encode' && j.keepsPicture ? 'Next to finish' : j.step === 'encode' ? (j.encodeNow || view.night ? 'Next to encode' : `Encodes at ${view.settings.nightStart}`) : STEP[j.step]));
   // While the start is being found, the card shows nothing else, so no time from another video is on it.
   if (player?.id === j.id && !j.running) { c.append(startPanel(j)); return c; }
   if (j.hold?.kind === 'never') {
@@ -137,7 +138,7 @@ function card(j) {
   if (j.step === 'review' && !j.running) row.append(btn('Play', act('play', j.id, 'result')), btn(WIN ? 'Show in File Explorer' : 'Show in Finder', act('reveal', j.id, 'result')),
     el('span', { class: 'dim' }, `${(j.review.size / 1e6).toFixed(0)} MB${j.review.srt ? ' + .srt' : ', no .srt'}`));
   if (j.redoable && !j.running) row.append(btn('Wrong start…', () => openPlayer(j)));
-  if (j.step === 'encode' && !j.running && !j.hold && !j.encodeNow && !view.night) row.append(btn('Encode now', act('encodeNow', j.id)));
+  if (j.step === 'encode' && !j.running && !j.hold && !j.encodeNow && !j.keepsPicture && !view.night) row.append(btn('Encode now', act('encodeNow', j.id)));
   if (!j.running && (j.hasOriginal || j.url) && (j.step === 'captions' || j.step === 'encode' || ['start', 'nocut', 'preview'].includes(j.hold?.kind))) row.append(btn(mark ? 'Look for commercials again' : 'Cut again', act('recut', j.id)));
   if (!j.running && !j.saveTo) row.append(btn('Edit name', () => { editing = { id: j.id, meta: { ...m } }; draw(); }));
   if (!(j.running && ['deliver', 'approve'].includes(j.step))) row.append(j.step === 'review'
@@ -176,7 +177,7 @@ function drawQueue() {
     ['In progress', js.filter(j => !j.hold && !['review', 'approve', 'done'].includes(j.step))]];
   const out = js.length ? [el('div', { class: 'row', style: 'margin-top:0' }, el('span', { class: 'grow' }), js.filter(j => j.removable).length > 1 ? btn('Remove several…', () => { clearing = { on: new Set(), open: new Set() }; draw(); $('main').scrollTop = 0; }) : '', openFiles())] : [];
   for (const [t, list] of groups) if (list.length) {
-    const wait = t === 'In progress' && list.some(j => j.step === 'encode' && !j.running && !j.encodeNow) && !view.night;
+    const wait = t === 'In progress' && list.some(j => j.step === 'encode' && !j.running && !j.encodeNow && !j.keepsPicture) && !view.night;
     out.push(el('h2', { class: 'row' }, t, t === 'Ready to review' && list.filter(j => j.nameReady).length > 1 && btn('Approve all', act('approveAll')), wait && btn('Encode all now', act('encodeNow', null))), ...list.map(card));
   }
   const done = js.filter(j => j.step === 'done').reverse();
@@ -349,6 +350,7 @@ function drawSettings() {
   const addr = el('input', { class: 'grow', id: 'addr', value: s.hdhr });
   $('#settings').replaceChildren(
     el('div', { class: 'card row', style: 'margin-top:0' }, el('span', { class: 'grow' }, 'New here, or starting over?'), btn('Run setup again', startSetup)),
+    el('div', { class: 'card' }, el('h3', {}, 'Appearance'), el('div', { class: 'row' }, 'Theme', choose('theme', [['standard', 'Standard'], ['green', 'HDHomeRun green'], ['vcr', '1980s VCR'], ['cable', '90s Cable TV'], ['teevaux', 'TeeVaux']]))),
     folder('watchDir', 'Watch folder', 'New recordings here are processed, then deleted as set below.'),
     folder('reviewDir', 'Review folder', 'Finished videos wait here until you approve them.'),
     folder('libraryShows', 'Library folder for TV shows', 'Approved shows move here, in Show/Season folders named for Jellyfin and Plex. It can be on ' + HERE + ', an external drive or a network drive.'),
@@ -361,6 +363,7 @@ function drawSettings() {
         el('label', { class: 'f' }, 'Video', choose('video', [['av1', 'AV1'], ['h265', 'H.265'], ['h264', 'H.264']])),
         el('label', { class: 'f' }, 'Audio', choose('audio', [['copy', 'Passthrough (unchanged)'], ['aac', 'M4A (AAC)'], ['mp3', 'MP3 (stereo)'], ['flac', 'FLAC']])),
         el('label', { class: 'f' }, 'File format', choose('format', [['mp4', 'MP4'], ['mkv', 'MKV']]))),
+      tick('keepHevc', 'Keep the original picture when it is already HEVC (H.265), as in ATSC 3.0 recordings'), el('div', { class: 'dim' }, 'Encoding it again loses quality and can make a bigger file. If you choose H.264, it is always encoded.'),
       el('div', { class: 'dim' }, 'ATSC 3.0 recordings with Dolby AC-4 sound are the exception to Passthrough: AC-4 is always converted to AC-3 (Dolby Digital) first, because the released FFmpeg does not support AC-4.')),
     el('div', { class: 'card row', style: 'margin-top:0' }, el('div', { class: 'grow' }, el('h3', {}, 'Finding commercials'),
       el('div', { class: 'dim' }, Object.keys(view.comskip).length ? `${Object.keys(view.comskip).length} Comskip setting(s) changed` : "Using Comskip's own settings")), btn('Comskip settings…', () => { tab = 'comskip'; tune = null; draw(); })),
@@ -455,6 +458,120 @@ function drawAutomate() {
     el('div', { class: 'card' }, el('h3', {}, 'History'), past === null ? el('div', { class: 'dim' }, 'Loading…') : past.length ? past.map(h => el('div', { class: 'rec' }, el('div', { class: 'grow' }, el('div', { class: 'path' }, [h.event[0].toUpperCase() + h.event.slice(1), h.name].filter(Boolean).join(' · ')), el('div', { class: 'dim path' }, new Date(h.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + (h.detail ? ' · ' + h.detail : ''))))) : el('p', { class: 'dim' }, 'Nothing yet.')));
 }
 
+// ---------- Subscriptions: what the HDHomeRun is set to record, and a guide search to add more.
+// cur: the show on screen, with its guide data and the options being chosen. ask: the change waiting for a yes. order: the new order, while it is being changed.
+const subs = { data: null, loading: false, text: '', results: null, searching: false, cur: null, ask: null, order: null, warning: '', busy: false };
+const day = { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+const showTime = t => new Date(t * 1000).toLocaleString([], day);
+const airedOn = t => new Date(t * 1000).toLocaleDateString([], { dateStyle: 'medium', timeZone: 'UTC' });      // HDHomeRun gives original dates without a time zone
+const span = s => !s ? 'on time' : s < 60 || s % 60 ? `${s} seconds` : s % 3600 ? `${s / 60} minute${s === 60 ? '' : 's'}` : `${s / 3600} hour${s === 3600 ? '' : 's'}`;
+const fresh = r => ({ recent: !!r?.recent, channels: [...r?.channels || []], teams: [...r?.teams || []], since: r?.since || '', startPadding: r?.startPadding ?? 30, endPadding: r?.endPadding ?? 30 });
+const pads = o => [`starts ${o.startPadding ? span(o.startPadding) + ' early' : 'on time'}`, `ends ${o.endPadding ? span(o.endPadding) + ' late' : 'on time'}`];
+const summary = (o, film) => [!film && (o.recent ? 'Recent episodes only' : 'All episodes'), o.channels.length ? `channel ${o.channels.join(', ')}` : 'any channel', o.teams.length && o.teams.join(', '), o.since && `first aired ${airedOn(Date.parse(o.since + 'T00:00:00Z') / 1000)} or later`, ...pads(o)].filter(Boolean).join(' · ');
+const isFilm = r => /^MV/.test(r.series);
+async function loadSubs() {
+  if (subs.loading) return; subs.loading = true; draw();
+  try { subs.data = await call('subs'); subs.failed = ''; } catch (e) { subs.failed = e.message; }
+  subs.loading = false; if (tab === 'subs') draw();
+}
+async function searchSubs() {
+  const t = subs.text.trim(); if (subs.searching) return;
+  // HDHomeRun ignores words of one or two letters.
+  if (!/\d/.test(t) && !t.split(/\s+/).some(w => w.length > 2)) return toast('Type at least one word of three letters or more.');
+  subs.searching = true; subs.ask = null; draw();
+  try { subs.results = { text: t, list: await call('subSearch', t) }; subs.cur = null; } catch {}
+  subs.searching = false; if (tab === 'subs') draw();
+}
+async function openSub(series, title, rule) {
+  const c = subs.cur = { series, title, rule, o: fresh(rule), once: null, guide: null }; subs.ask = null; draw(); $('main').scrollTop = 0;
+  try { c.guide = await call('subShow', series); } catch (e) { c.failed = e.message; }
+  if (subs.cur === c && tab === 'subs') draw();
+}
+// Every change says what it will do to the real recordings and needs a second press.
+const askSub = (key, text, yes, go) => { subs.ask = { key, text, yes, go }; draw(); document.querySelector('.ask')?.scrollIntoView({ block: 'nearest' }); };
+function subAsk(key) {
+  const a = subs.ask; if (a?.key !== key) return '';
+  return el('div', { class: 'hold ask', role: 'alertdialog', ariaLabel: a.yes }, a.text.map((t, i) => el('div', {}, i ? t : el('b', {}, t))),
+    el('div', { class: 'row' }, el('button', { class: a.yes.startsWith('Stop') ? 'danger' : 'main', disabled: subs.busy, on: { click: a.go } }, subs.busy ? 'Saving…' : a.yes), el('button', { disabled: subs.busy, on: { click: () => { subs.ask = null; draw(); } } }, 'Cancel')));
+}
+const sendSub = (done, ...a) => async () => {
+  if (subs.busy) return; subs.busy = true; draw();
+  let ok = false;
+  try { subs.warning = await call(...a); ok = true; } catch {}
+  Object.assign(subs, { busy: false, ask: null }, ok ? { cur: null, results: null, order: null, text: '' } : {});
+  if (ok) { $('main').scrollTop = 0; if (!subs.warning) toast(done, true); }
+  await loadSubs();
+};
+const pick1 = (value, choices, set, label) => { const n = el('select', { ariaLabel: label, on: { change: e => set(e.target.value) } }, choices.map(([v, t]) => el('option', { value: v }, t))); n.value = value; return n; };
+const padding = (o, k, most, label) => pick1(String(o[k]), [...new Set([0, 30, 60, 120, 180, 300, 600, 900, 1800, 3600, 5400, 7200, 10800, o[k]])].filter(s => s <= most).sort((a, b) => a - b).map(s => [String(s), s ? span(s) : 'On time']), v => { o[k] = Number(v); subs.ask = null; draw(); }, label);
+const padRow = o => el('div', { class: 'row', style: 'align-items:flex-end' }, el('label', { class: 'f' }, 'Start early', padding(o, 'startPadding', 3600, 'Start early')), el('label', { class: 'f' }, 'End late', padding(o, 'endPadding', 10800, 'End late')));
+function subOptions(c) {
+  const o = c.o, g = c.guide, film = isFilm(c), put = (k, v) => { o[k] = v; subs.ask = null; draw(); };
+  const flip = (k, v, on) => put(k, on ? [...o[k], v] : o[k].filter(x => x !== v));
+  const boxes = (k, all) => el('div', { class: 'boxes' }, all.map(([v, t]) => el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: o[k].includes(v), on: { change: e => flip(k, v, e.target.checked) } }), t)));
+  // A channel or team already chosen stays on the list when the guide no longer has it.
+  const extra = (k, all) => [...all, ...o[k].filter(v => !all.some(([x]) => x === v)).map(v => [v, v])];
+  const channels = extra('channels', (g?.channels || []).map(x => [x.number, `${x.number} ${x.name}`.trim()])), teams = extra('teams', (g?.teams || []).map(t => [t, t]));
+  return [
+    film ? '' : el('div', { class: 'row' }, 'Record', pick1(o.recent ? 'recent' : 'all', [['all', 'All episodes, old and new'], ['recent', 'Recent episodes only']], v => put('recent', v === 'recent'), 'Which episodes')),
+    film ? '' : el('div', { class: 'dim' }, 'HDHomeRun counts an episode as recent when it is new or first aired less than 90 days ago. Either way, it skips duplicates.'),
+    teams.length ? [el('div', { class: 'gap' }, 'Only games with these teams'), boxes('teams', teams), el('div', { class: 'dim' }, 'None checked means every game.')] : '',
+    channels.length ? [el('div', { class: 'gap' }, 'Only on these channels'), boxes('channels', channels), el('div', { class: 'dim' }, 'None checked means any channel.')] : '',
+    film ? '' : el('div', { class: 'row' }, el('label', { htmlFor: 'sub-since' }, 'Only if first aired on or after'), el('input', { id: 'sub-since', type: 'date', value: o.since, on: { change: e => put('since', e.target.value) } }), o.since ? btn('Clear', () => put('since', '')) : ''),
+    film ? '' : el('div', { class: 'dim' }, 'Leave the date empty for no limit.'),
+    padRow(o)];
+}
+function subPage(c) {
+  const g = c.guide, film = isFilm(c), mine = subs.data?.rules || [], rule = c.rule, what = film ? 'movie' : 'show', name = c.title;
+  const back = btn(subs.results ? '‹ Search results' : '‹ Subscriptions', () => { subs.cur = null; subs.ask = null; draw(); });
+  const save = rule?.once
+    ? () => askSub('rule', [`Change this one-time recording of "${name}"?`, `It ${pads(c.o).join(' and ')}.`], 'Save the change', sendSub(`Changed "${name}".`, 'subChange', rule.id, c.o))
+    : rule ? () => askSub('rule', [`Change what your HDHomeRun records for "${name}"?`, `From now on: ${summary(c.o, film)}.`], 'Save the change', sendSub(`Changed "${name}".`, 'subChange', rule.id, c.o))
+    : () => askSub('rule', [`Set your HDHomeRun to record "${name}"?`, summary(c.o, film) + '.', film ? 'It records the first showing it can, then this ends.' : 'It keeps recording new matches until you remove it.'], `Record this ${what}`, sendSub(`"${name}" is set to record.`, 'subAdd', c.series, name, c.o));
+  const air = a => { const key = `${a.start}|${a.channel}`, set = mine.find(r => r.once === a.start && r.channels[0] === a.channel), o = c.once?.key === key ? c.once.o : null;
+    return el('div', {}, el('div', { class: 'rec' }, el('div', { class: 'grow' }, el('div', {}, `${showTime(a.start)} · ${a.channel} ${a.name}`), el('div', { class: 'dim' }, [a.title, a.first ? 'New' : a.aired && `First aired ${airedOn(a.aired)}`, `${Math.round((a.end - a.start) / 60)} min`].filter(Boolean).join(' · '))),
+      set ? el('span', { class: 'ok' }, '✓ Set to record') : o ? '' : btn('Record this airing…', () => { c.once = { key, o: { startPadding: 30, endPadding: 30 } }; subs.ask = null; draw(); })),
+      o && !set ? el('div', { style: 'padding:0 4px 10px' }, padRow(o), subs.ask?.key === key ? subAsk(key) : el('div', { class: 'row' }, btn('Record this airing', () => askSub(key, [`Record "${name}" once?`, `${showTime(a.start)} on channel ${a.channel}. It ${pads(o).join(' and ')}.`], 'Record it', sendSub(`"${name}" is set to record once.`, 'subAdd', c.series, name, { ...o, start: a.start, channel: a.channel })), 'main'), btn('Cancel', () => { c.once = null; draw(); }))) : ''); };
+  return [el('div', { class: 'bar' }, back), el('div', { class: 'card' }, el('h3', {}, name), el('p', { class: 'dim' }, g?.synopsis || rule?.synopsis || ''),
+    rule?.once ? el('div', {}, `One-time recording, ${showTime(rule.once)} on channel ${rule.channels.join(', ')}`) : '',
+    !rule && !g && !c.failed ? el('p', {}, 'Reading the guide…') : rule?.once ? padRow(c.o) : subOptions(c),
+    rule || film ? '' : el('div', { class: 'dim' }, 'HDHomeRun requires its DVR guide subscription to record a whole series. Recording one airing works without it.'),
+    subs.ask?.key === 'rule' ? subAsk('rule') : el('div', { class: 'row' }, el('button', { class: 'main', disabled: !rule && !g, on: { click: save } }, rule ? 'Save changes' : `Record this ${what}`), rule ? btn('Cancel', () => { subs.cur = null; draw(); }) : '')),
+    c.failed ? el('div', { class: 'hold' }, `The guide for this ${what} could not be read. ${c.failed}`) : '',
+    g ? el('div', { class: 'card' }, el('h3', {}, 'In the guide'), g.airings.length ? g.airings.map(air) : el('p', { class: 'dim' }, 'No upcoming airings in the guide right now.')) : ''];
+}
+function subList() {
+  const d = subs.data, up = id => d.upcoming.filter(u => u.rule === id && !u.skip).sort((a, b) => a.start - b.start), series = d.rules.filter(r => !r.once), once = d.rules.filter(r => r.once).sort((a, b) => a.once - b.once);
+  const stop = r => askSub('remove' + r.id, r.once ? [`Stop this one-time recording of "${r.title}"?`, `${showTime(r.once)} on channel ${r.channels.join(', ')} will not be recorded.`] : [`Stop recording "${r.title}"?`, 'Your HDHomeRun will not record any more of it. Recordings you already have stay.'], r.once ? 'Stop this recording' : 'Stop recording it', sendSub(`"${r.title}" will no longer record.`, 'subRemove', r.id));
+  const row = r => { const n = up(r.id), a = n[0]; return el('div', {}, el('div', { class: 'rec' }, el('div', { class: 'grow' }, el('div', {}, el('b', {}, r.title), isFilm(r) && !r.once ? ' (movie)' : ''),
+    el('div', { class: 'dim' }, r.once ? [`${showTime(r.once)} on channel ${r.channels.join(', ')}`, ...pads(r)].join(' · ') : summary(r, isFilm(r))),
+    r.once ? '' : a ? el('div', {}, `Next: ${showTime(a.start)}, ${a.channel}${[a.number, a.episode].filter(Boolean).length ? ` · ${[a.number, a.episode].filter(Boolean).join(' ')}` : ''}${n.length > 1 ? ` (and ${n.length - 1} more)` : ''}`) : ''),
+    btn('Change…', () => openSub(r.series, r.title, r)), btn('Remove…', () => stop(r), 'risk')), subAsk('remove' + r.id)); };
+  const o = subs.order, shift = (i, by) => { const x = o.splice(i, 1)[0]; o.splice(i + by, 0, x); subs.ask = null; draw(); };
+  const orderRow = (id, i) => { const r = series.find(x => x.id === id); return el('div', { class: 'rec' }, el('span', { class: 'dim num' }, String(i + 1)), el('span', { class: 'grow' }, r.title),
+    el('button', { disabled: !i || subs.busy, ariaLabel: `Move ${r.title} up`, on: { click: () => shift(i, -1) } }, '↑'), el('button', { disabled: i === o.length - 1 || subs.busy, ariaLabel: `Move ${r.title} down`, on: { click: () => shift(i, 1) } }, '↓'),
+    el('button', { disabled: !i || subs.busy, on: { click: () => shift(i, -i) } }, 'To the top')); };
+  const moved = o && o.some((id, i) => id !== series[i].id);
+  return [
+    el('div', { class: 'card' }, el('div', { class: 'row', style: 'margin-top:0' }, el('h3', { class: 'grow' }, `Set to record (${series.length})`), !o && series.length > 1 ? btn('Change the order…', () => { subs.order = series.map(r => r.id); subs.ask = null; draw(); }) : ''),
+      series.length > 1 ? el('div', { class: 'dim' }, 'When shows compete for a tuner, the one higher on this list wins.') : '',
+      o ? [...o.map(orderRow), subs.ask?.key === 'order' ? subAsk('order') : el('div', { class: 'row' }, el('button', { class: 'main', disabled: !moved, on: { click: () => askSub('order', ['Save this order on your HDHomeRun?', `"${series.find(r => r.id === o[0]).title}" will come first.`], 'Save the order', sendSub('Saved the order.', 'subOrder', o)) } }, 'Save the order'), btn('Cancel', () => { subs.order = null; subs.ask = null; draw(); }))]
+        : series.length ? series.map(row) : el('p', { class: 'dim' }, 'No shows are set to record. Search for one above.')),
+    once.length && !o ? el('div', { class: 'card' }, el('h3', {}, `One-time recordings (${once.length})`), el('div', { class: 'dim' }, 'These always come before the shows above.'), ...once.map(row)) : ''];
+}
+function drawSubs() {
+  const box = el('input', { id: 'sub-search', class: 'grow', placeholder: 'Search the guide for a show, movie or team', ariaLabel: 'Search the guide', value: subs.text, on: { input: e => { subs.text = e.target.value; }, keydown: e => { if (e.key === 'Enter') searchSubs(); } } });
+  const c = subs.cur, res = subs.results, rules = subs.data?.rules || [];
+  $('#subs').replaceChildren(...(c ? subPage(c) : [
+    el('div', { class: 'bar' }, box, el('button', { class: 'main', disabled: subs.searching, on: { click: searchSubs } }, subs.searching ? 'Searching…' : 'Search'), btn(subs.loading ? 'Loading…' : 'Refresh', loadSubs)),
+    el('p', { class: 'dim' }, 'These are the recording settings on your real HDHomeRun, the same ones its own app shows. HDHomeRun keeps them online, so this tab needs the internet. Its guide reaches 3 days ahead, or 14 with its DVR guide subscription.'),
+    subs.warning ? el('div', { class: 'hold' }, subs.warning, el('div', { class: 'row' }, subs.warning.includes('Tell it again') ? btn('Tell it again', async () => { try { subs.warning = await call('subSync'); if (!subs.warning) toast('Your HDHomeRun knows about the change.', true); } catch {} draw(); }) : '', btn('Dismiss', () => { subs.warning = ''; draw(); }))) : '',
+    subs.failed ? el('div', { class: 'hold' }, subs.failed) : '', subs.data?.problem ? el('div', { class: 'hold' }, subs.data.problem) : '',
+    ...(res ? [el('div', { class: 'card' }, el('div', { class: 'row', style: 'margin-top:0' }, el('h3', { class: 'grow' }, `Found for "${res.text}" (${res.list.length === 100 ? 'first 100' : res.list.length})`), btn('Back to subscriptions', () => { subs.results = null; draw(); })),
+      res.list.length ? res.list.map(x => { const rule = rules.find(r => r.series === x.series && !r.once); return el('div', { class: 'rec' }, el('span', { class: 'grow' }, x.title, x.movie ? el('span', { class: 'dim' }, ' (movie)') : ''), rule || x.on ? el('span', { class: 'ok' }, '✓ Set to record') : '', btn(rule ? 'Change…' : 'Choose…', () => openSub(x.series, x.title, rule))); }) : el('p', { class: 'dim' }, 'Nothing by that name in the guide right now.'))]
+      : subs.data ? subList() : subs.loading ? [el('p', { class: 'dim' }, 'Reading your subscriptions…')] : []),
+  ]).flat(Infinity).filter(Boolean));
+}
 function drawAbout() {
   const link = (t, k) => el('button', { class: 'link', on: { click: act('open', k) } }, t);
   const credit = (name, k, what) => el('div', { class: 'rec' }, el('div', { class: 'grow' }, k ? link(name, k) : name, el('div', { class: 'dim' }, what)));
@@ -469,7 +586,7 @@ function drawAbout() {
       WIN ? credit('Python', null, 'Runs the steps that cut and encode. Python Software Foundation License. Comes with Clean Sweep.') : credit('Homebrew', 'homebrew', 'Installs the tools above. BSD 2-Clause.'),
       credit(`Electron ${info?.electron || ''}`, 'electron', 'Runs the app window. MIT. Includes Chromium and Node.js.'),
       el('div', { class: 'row' }, btn('Show license files', act('licenses')))),
-    el('div', { class: 'card' }, el('h3', {}, 'Documentation used'), credit('HDHomeRun DVR', 'hdhomerun', 'How recordings are listed and devices are found, as published by Silicondust.'), credit('Jellyfin', 'jellyfin', 'How shows and movies are named.'), credit('Plex', 'plex', 'How shows and movies are named.')));
+    el('div', { class: 'card' }, el('h3', {}, 'Documentation used'), credit('HDHomeRun DVR', 'hdhomerun', 'How recordings and subscriptions are listed and changed, and how devices are found, as published by Silicondust.'), credit('Jellyfin', 'jellyfin', 'How shows and movies are named.'), credit('Plex', 'plex', 'How shows and movies are named.')));
 }
 
 // ---------- first-run setup. Nothing is saved until the last step.
@@ -519,8 +636,9 @@ function draw() {
   if (!view) return;
   const f = document.activeElement, keep = f?.id && { id: f.id, value: f.value, at: f.selectionStart };
   const secs = [...document.querySelectorAll('input[id^=sec-]')].map(i => [i.id, i.value]);
+  document.documentElement.dataset.theme = view.settings.theme;
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === (tab === 'comskip' ? 'settings' : tab)));
-  for (const t of ['queue', 'hdhr', 'settings', 'comskip', 'automate', 'about', 'setup']) $('#' + t).hidden = t !== tab;
+  for (const t of ['queue', 'hdhr', 'subs', 'settings', 'comskip', 'automate', 'about', 'setup']) $('#' + t).hidden = t !== tab;
   if (draw.tab !== tab) { $('main').scrollTop = 0; draw.tab = tab; }
   const b = [];
   if (view.lowSpace) b.push(el('div', { class: 'hold card' }, view.lowSpace));
@@ -529,7 +647,7 @@ function draw() {
   if (toolsState && !(toolsState.ffmpeg && toolsState.python && (toolsState.comskip || toolsState.brew)) && view.installing === null && !['settings', 'setup'].includes(tab)) b.push(el('div', { class: 'hold card' }, `Some tools are missing on ${HERE}. See the bottom of Settings.`));
   document.querySelector('nav').hidden = tab === 'setup';
   $('#banner').replaceChildren(...(tab === 'setup' ? [] : b));
-  ({ queue: drawQueue, hdhr: drawHdhr, settings: drawSettings, comskip: drawComskip, automate: drawAutomate, about: drawAbout, setup: drawSetup })[tab]();
+  ({ queue: drawQueue, hdhr: drawHdhr, subs: drawSubs, settings: drawSettings, comskip: drawComskip, automate: drawAutomate, about: drawAbout, setup: drawSetup })[tab]();
   for (const [id, v] of secs) { const n = document.getElementById(id); if (n) n.value = v; }
   if (keep) { const n = document.getElementById(keep.id); if (n) { n.value = keep.value; n.focus(); try { n.setSelectionRange(keep.at, keep.at); } catch {} } }
 }
@@ -545,7 +663,7 @@ let pressed = false, late = false;
 addEventListener('pointerdown', () => { pressed = true; }, true);
 // Only the window's own blur counts: pressing a button also blurs the field that was being typed in, and that comes before the click.
 for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, ev => (e !== 'blur' || ev.target === window) && setTimeout(() => { pressed = false; if (late) { late = false; refresh(false); } }, 0), true);
-document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => { closePlayer(); removing = null; asking = null; if (!clearing?.busy) clearing = null; if (!bulk?.busy) bulk = null; tab = b.dataset.tab; confirming = null; draw(); if (tab === 'hdhr' && !recs) load(); if (tab === 'automate') { if (WIN) call('atLogin').then(v => { atLogin = v; draw(); }, () => {}); past = null; call('history').then(h => { past = h; draw(); }, () => {}); } }));
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => { closePlayer(); removing = null; asking = null; if (!clearing?.busy) clearing = null; if (!bulk?.busy) bulk = null; tab = b.dataset.tab; confirming = null; draw(); if (tab === 'hdhr' && !recs) load(); if (tab === 'subs' && !subs.data) loadSubs(); if (tab === 'automate') { if (WIN) call('atLogin').then(v => { atLogin = v; draw(); }, () => {}); past = null; call('history').then(h => { past = h; draw(); }, () => {}); } }));
 app.onChange(() => refresh(false));
 call('about').then(a => { info = a; draw(); });
 refresh(true).then(() => { if (!view.settings.setupDone) startSetup(); });

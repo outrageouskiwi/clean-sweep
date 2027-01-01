@@ -7,11 +7,14 @@ A free Mac and Windows app for people who record TV with an HDHomeRun. It:
 - when it cuts, finds where the show starts if a recording begins early
 - saves the captions as an `.srt`
 - encodes to AV1, H.265 or H.264, as `.mp4` or `.mkv`
+- shows what your HDHomeRun is set to record, searches its guide, and adds, changes or removes shows after you confirm
 - names the result for Jellyfin and Plex, and moves it to your library when you approve it, or by itself
 
 If a cut looks off, it sets that recording aside for you to check.
 
 Remove several… in the Recordings tab takes a whole show, or the episodes you check, off the list without deleting anything from the HDHomeRun. It deletes recordings from the HDHomeRun only when you press Delete and confirm. To delete several at once, it lists every recording, leaves out the ones with no finished video in your library unless you check them, and has you type how many. Nothing automatic deletes from the HDHomeRun, and the command line can't.
+
+The Subscriptions tab changes the real recording rules on your HDHomeRun account, through the [web service HDHomeRun documents](https://github.com/Silicondust/documentation/wiki/Guide-API-Recording-Rules). It sends the key your tuners give out to HDHomeRun only, and never saves it. It was tested on a stand-in, not yet on a real HDHomeRun.
 
 Clean Sweep is independent. It is not made, endorsed or supported by Silicondust, and it is not affiliated with them. HDHomeRun is their product and trademark.
 
@@ -34,6 +37,7 @@ Comskip, Python and the AC-4 reader come with the app. The Windows version is ne
 ## ATSC 3.0
 
 - Recordings with Dolby AC-4 sound, which ATSC 3.0 channels use, work from version 1.5.0 on. The released FFmpeg can't read AC-4, so the app first makes a copy with AC-3 (Dolby Digital) sound and the picture untouched, using a small separate FFmpeg with an [AC-4 decoder](https://github.com/ferrellsl/ffmpeg-ac4). Everything after that works on the copy. 5.1 stays 5.1.
+- Their picture is already HEVC (H.265). It is kept as it is, without the captions inside it, unless you choose H.264 or turn that off in Settings. Encoding it again loses quality and made a bigger file in a test.
 - This means Passthrough gives you AC-3, not the original AC-4.
 - It was tested with one real 31-minute broadcast recording. AC-4 comes in several kinds, and the decoder doesn't support all of them. The app says so if it can't read one.
 - Captions come from the ordinary TV captions inside the picture. Captions sent only in the newer ATSC 3.0 track are not read.

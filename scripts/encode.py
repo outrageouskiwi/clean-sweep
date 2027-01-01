@@ -3,6 +3,9 @@
 
   python3 encode.py [--video av1|h265|h264] [--audio copy|aac|mp3|flac] [--format mp4|mkv] "recording.mpg"
 
+A picture that is already HEVC (H.265) is kept as it is unless H.264 or --hevc encode is asked for: encoding it again
+loses quality and can make a bigger file. Only the captions inside it are taken out.
+
 The recording is never changed, existing files
 are never overwritten, and no logs are left.
 """
@@ -73,27 +76,54 @@ def audio_options(video, audio):
     return opts + ["-b:a", "384k" if max(channels or [2]) > 2 else "192k"]
 
 
-def encode(video, result, tmp, kind, audio, chapters=None):
+def headers(video, *only):
+    """The settings every HEVC picture depends on. An .mp4 holds one set for the whole video."""
+    r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", video, "-map", "0:v:0", "-c", "copy", *only,
+                        "-bsf:v", "filter_units=pass_types=32-34", "-f", "hevc", "-"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return None if r.returncode else {x.rstrip(b"\0") for x in r.stdout.split(b"\0\0\1") if x.strip(b"\0")}
+
+
+def keepable(video, kind, ext):
+    if kind == "h264" or probe(video, "stream=codec_name", "-select_streams", "v:0")[:1] != ["hevc"]:
+        return False
+    if ext != ".mp4":
+        return True
+    first = headers(video, "-frames:v", "1")
+    return bool(first) and first == headers(video)
+
+
+def pictures(path):
+    return number(probe(path, "stream=nb_read_packets", "-select_streams", "v:0", "-count_packets"))
+
+
+def encode(video, result, tmp, kind, audio, chapters=None, hevc="keep"):
     ext = os.path.splitext(result)[1]
+    keep = hevc == "keep" and keepable(video, kind, ext)
     encoder, options = VIDEO[kind]
     have = out(["ffmpeg", "-hide_banner", "-encoders"])
-    for name in (encoder, AUDIO[audio]):
+    for name in ("copy" if keep else encoder, AUDIO[audio]):
         if name != "copy" and " %s " % name not in have:
             stop("this ffmpeg does not have the encoder %s." % name)
     new = os.path.join(tmp, "new" + ext)
     extra = []
     if ext == ".mp4":
-        extra = ["-movflags", "+faststart"] + (["-tag:v", "hvc1"] if kind == "h265" else [])
+        extra = ["-movflags", "+faststart"] + (["-tag:v", "hvc1"] if kind == "h265" or keep else [])
+    if keep:          # 39 and 40 are the notes beside the picture, where captions travel
+        picture = ["-c:v", "copy", "-bsf:v", "filter_units=remove_types=39-40"]
+        print("\nThe picture is already HEVC, so it is kept as it is.", flush=True)
+    else:
+        picture = ["-vf", "sidedata=mode=delete:type=A53_CC,bwdif=mode=send_frame:deint=interlaced", "-c:v", encoder, *options]
     print("\nEncoding. ffmpeg shows its progress below.", flush=True)
     r = subprocess.run(["ffmpeg", "-v", "error", "-stats", "-nostdin", "-i", video,
                         *(["-f", "ffmetadata", "-i", chapters, "-map_chapters", "1"] if chapters else []),
-                        "-map", "0:v:0", "-map", "0:a", "-sn", "-dn", "-vf", "sidedata=mode=delete:type=A53_CC,bwdif=mode=send_frame:deint=interlaced",
-                        "-c:v", encoder, *options, *audio_options(video, audio), *extra, new])
+                        "-map", "0:v:0", "-map", "0:a", "-sn", "-dn", *picture, *audio_options(video, audio), *extra, new])
     if r.returncode:
         stop("the encode failed (see above). No video was made.")
     before, after = number(probe(video, "format=duration")), number(probe(new, "format=duration"))
     if before is None or after is None or abs(before - after) > 2:
         stop("the new video is %s s long and the recording %s s, so it was thrown away." % (after, before))
+    if keep and pictures(video) != pictures(new):
+        stop("the new video does not have every picture of the recording, so it was thrown away.")
     kinds = set(probe(video, "stream=codec_name", "-select_streams", "a"))
     if audio != "copy":
         if set(probe(new, "stream=codec_name", "-select_streams", "a")) != {audio}:
@@ -111,8 +141,8 @@ def encode(video, result, tmp, kind, audio, chapters=None):
 
 
 def main():
-    args, picked = sys.argv[1:], {"--video": "av1", "--audio": "copy", "--format": "mp4"}
-    choices = {"--video": VIDEO, "--audio": AUDIO, "--format": ("mp4", "mkv")}
+    args, picked = sys.argv[1:], {"--video": "av1", "--audio": "copy", "--format": "mp4", "--hevc": "keep"}
+    choices = {"--video": VIDEO, "--audio": AUDIO, "--format": ("mp4", "mkv"), "--hevc": ("keep", "encode")}
     while len(args) > 2 and args[0] in choices:
         if args[1] not in choices[args[0]]:
             stop("unknown choice: %s %s" % (args[0], args[1]))
@@ -141,7 +171,7 @@ def main():
     if "ac4" in sound:
         stop("the sound in this recording is Dolby AC-4, which ATSC 3.0 channels use. This script can't read it. Open the recording in the Clean Sweep app, which converts the sound first.")
     with tempfile.TemporaryDirectory() as tmp:
-        encode(video, result, tmp, picked["--video"], picked["--audio"], chapters)
+        encode(video, result, tmp, picked["--video"], picked["--audio"], chapters, picked["--hevc"])
     print("\nThe recording was not changed.")
 
 

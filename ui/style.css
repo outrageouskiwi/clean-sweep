@@ -1,12 +1,12 @@
-:root{color-scheme:light dark;--bg:#f6f6f7;--card:#fff;--ink:#1d1d1f;--dim:#64646b;--line:#dcdce0;--accent:#0a64d6;--warn:#9a4b00;--warnbg:#fff4e5}
-@media (prefers-color-scheme:dark){:root{--bg:#1c1c1e;--card:#2a2a2d;--ink:#f2f2f4;--dim:#a5a5ad;--line:#404046;--accent:#5aa2ff;--warn:#ffb866;--warnbg:#3a2c18}}
+:root{color-scheme:light dark;--bg:#f6f6f7;--card:#fff;--ink:#1d1d1f;--dim:#64646b;--line:#dcdce0;--accent:#0a64d6;--warn:#9a4b00;--warnbg:#fff4e5;--main:#0a64d6;--mainink:#fff;--ok:#1f7a3d;--risk:#b3261e;--v1:#0a64d6;--v2:#a34700}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1c1e;--card:#2a2a2d;--ink:#f2f2f4;--dim:#a5a5ad;--line:#404046;--accent:#5aa2ff;--warn:#ffb866;--warnbg:#3a2c18;--ok:#6fd391;--risk:#ff8a80}}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;font:14px/1.45 -apple-system,system-ui,sans-serif;background:var(--bg);color:var(--ink);height:100vh;display:flex;flex-direction:column}
 nav{display:flex;gap:4px;padding:10px 20px;border-bottom:1px solid var(--line);flex:none}
 main{overflow:auto;flex:1;padding:20px}main>*{max-width:900px;margin-inline:auto}
 button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:5px 12px;cursor:pointer}
 button:hover{border-color:var(--dim)}button:disabled{opacity:.5;cursor:default}
-.recl{display:flex;gap:12px;align-items:center}.ask>*{margin-top:4px}button.danger{background:#b3261e;border-color:#b3261e;color:#fff}button.risk{color:#b3261e}@media (prefers-color-scheme:dark){button.risk{color:#ff8a80}}.bulk h2:not(:first-child){margin-top:18px}button.main{background:#0a64d6;border-color:#0a64d6;color:#fff}
+.recl{display:flex;gap:12px;align-items:center}.ask>*{margin-top:4px}button.danger{background:#b3261e;border-color:#b3261e;color:#fff}button.risk{color:var(--risk)}.bulk h2:not(:first-child){margin-top:18px}button.main{background:var(--main);border-color:var(--main);color:var(--mainink)}
 nav button{background:none;border-color:transparent}nav button.on{background:var(--card);border-color:var(--line);font-weight:600}
 h2{font-size:15px;margin:22px 0 8px}h2:first-child{margin-top:0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:10px}
@@ -19,7 +19,7 @@ input[type=checkbox]{width:16px;height:16px;flex:none}input.num{width:70px}input
 label.f{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--dim)}
 pre{white-space:pre-wrap;margin:6px 0 0;font:12px/1.5 ui-monospace,monospace;color:var(--dim)}
 .rec{display:flex;gap:12px;align-items:center;padding:9px 4px;border-bottom:1px solid var(--line)}
-.path{overflow-wrap:anywhere}.ok{color:#1f7a3d}@media (prefers-color-scheme:dark){.ok{color:#6fd391}}
+.path{overflow-wrap:anywhere}.ok{color:var(--ok)}
 .bar{position:sticky;top:-20px;background:var(--bg);padding:10px 0;display:flex;gap:8px;align-items:center;z-index:1}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);max-width:640px;background:#7d1f1f;color:#fff;border-radius:9px;padding:10px 16px;white-space:pre-wrap;overflow-wrap:anywhere}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
@@ -30,7 +30,7 @@ button.show{display:flex;gap:10px;text-align:left;border-color:transparent;backg
 button.show.on{background:var(--card);border-color:var(--line);font-weight:600}.chosen{color:var(--accent);font-weight:600}
 summary{cursor:pointer}
 .pick{max-height:260px;overflow:auto}.panel{margin-top:12px}.tabs{display:flex;gap:8px;margin-bottom:10px}.tabs button{flex:1;max-width:320px;padding:9px 12px;font-weight:600;color:var(--dim)}
-.panel{--v:#0a64d6}.panel.original{--v:#a34700}.tabs button.on{background:var(--v);border-color:var(--v);color:#fff}
+.panel{--v:var(--v1)}.panel.original{--v:var(--v2)}.tabs button.on{background:var(--v);border-color:var(--v);color:#fff}
 .screen{max-width:648px;border:4px solid var(--v);border-radius:9px;background:#000;overflow:hidden}.banner{background:var(--v);color:#fff;font-size:16px;padding:5px 10px 8px}
 .screen video{display:block;width:100%;height:min(400px,42vh);background:#000}.wait{color:#fff;padding:60px 20px;text-align:center;white-space:pre-wrap}
 .panel>.row{max-width:648px}button.big{padding:9px 16px;font-weight:600}
@@ -40,3 +40,44 @@ summary{cursor:pointer}
 button.link{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline}
 .wiz{max-width:640px;margin:24px auto;padding:24px 28px}.wiz h1{font-size:22px;margin:4px 0 14px}.end{margin-top:26px}
 .choice{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:8px}.choice.on{border-color:var(--accent)}.choice input{margin-top:3px}
+/* Themes. Each one only swaps the colours above, so every screen follows. Without data-theme it is the standard look. */
+/* The greens are the ones in silicondust.com/css/site.css: #8bc53e and #2c7c0e. */
+:root[data-theme=green]{--bg:#f2f7f0;--card:#fff;--ink:#16210f;--dim:#55634d;--line:#cfdcc8;--accent:#2c7c0e;--main:#2c7c0e;--ok:#2c7c0e;--v1:#2c7c0e}
+@media (prefers-color-scheme:dark){:root[data-theme=green]{--bg:#121a0e;--card:#1c2716;--ink:#eef5e9;--dim:#a6b89b;--line:#35472a;--accent:#8bc53e;--main:#8bc53e;--mainink:#10200a;--ok:#8bc53e}}
+[data-theme=green] nav{border-bottom:3px solid #8bc53e}
+/* 1980s VCR: always dark, like the deck itself. Blue screen, amber display, tape-sleeve stripes. */
+:root[data-theme=vcr]{color-scheme:dark;--bg:#141416;--card:#222226;--ink:#eeeae0;--dim:#aaa69a;--line:#4a4a52;--accent:#53e0d0;--warn:#ffc14d;--warnbg:#3b2a0c;--main:#ffb000;--mainink:#1a1200;--ok:#6ee787;--risk:#ff8d85;--v1:#1530c4;--v2:#a8430a}
+[data-theme=vcr] nav{background:#0b0b0c;border:0;padding-bottom:16px;position:relative}
+[data-theme=vcr] nav::after{content:"";position:absolute;left:0;right:0;bottom:0;height:8px;background:linear-gradient(#e8442e 0 25%,#f28a1e 0 50%,#f5c518 0 75%,#2aa8c9 0)}
+[data-theme=vcr] :is(nav button,h2,h3,.banner,button.main,.tabs button){font-family:ui-monospace,Menlo,Consolas,monospace;text-transform:uppercase;letter-spacing:.04em}
+[data-theme=vcr] nav button.on{background:#1530c4;border-color:#7d8cff;color:#fff}
+[data-theme=vcr] nav button.on::before{content:"\25B6  "}
+[data-theme=vcr] h3{color:var(--accent)}
+[data-theme=vcr] :is(button,select,input){border-radius:3px}
+[data-theme=vcr] :is(button:not(.link,.show,nav button,.seg button),select){box-shadow:inset 0 1px #ffffff26,0 2px #000}
+[data-theme=vcr] input:is(:not([type=checkbox])){background:#07140f;color:#7dffb2;font-family:ui-monospace,Menlo,Consolas,monospace}
+/* 1990s cable: the channel guide. Blue screen, yellow titles, raised grid boxes. No real channel's name or logo. */
+:root[data-theme=cable]{color-scheme:dark;--bg:#0b1a5c;--card:#15297f;--ink:#fff;--dim:#c3cdf5;--line:#6f83d6;--accent:#ffe14d;--warn:#241a00;--warnbg:#ffd23f;--main:#ffe14d;--mainink:#14103a;--ok:#8dffa0;--risk:#ffb3ad;--v1:#00696f;--v2:#a8430a}
+[data-theme=cable] body{background:linear-gradient(#14288a,#070f3d)}
+[data-theme=cable] nav{background:#070d33;border-bottom:4px solid #ffe14d}
+[data-theme=cable] :is(nav button,h2,h3,.banner,button.main,.tabs button){font-family:"Arial Narrow","Helvetica Neue",Arial,sans-serif;font-weight:700;letter-spacing:.02em}
+[data-theme=cable] :is(h2,h3){color:var(--accent);text-shadow:1px 2px 0 #000}
+[data-theme=cable] nav button{border:2px solid;border-color:#8fa2ee #03071f #03071f #8fa2ee;border-radius:2px;background:#2438a0}
+[data-theme=cable] nav button.on{background:#ffe14d;color:#14103a}
+[data-theme=cable] .card{border:3px solid;border-color:#8fa2ee #050b30 #050b30 #8fa2ee;border-radius:2px}
+[data-theme=cable] :is(button,select,input,.hold){border-radius:2px}
+[data-theme=cable] input:not([type=checkbox]),[data-theme=cable] select{background:#070f3d}
+[data-theme=cable] .bar{background:#0f2070}
+/* TeeVaux: loosely after an early-2000s living-room recorder menu. Warm red screen, gold titles, thin rounded boxes, blue highlight bar. */
+:root[data-theme=teevaux]{color-scheme:dark;--bg:#4a1410;--card:#2b0f0d;--ink:#fff;--dim:#e6c3b8;--line:#b9847a;--accent:#ffd34d;--warn:#2a1600;--warnbg:#ffd977;--main:#3a51b5;--mainink:#fff;--ok:#8fe388;--risk:#ffb0a6;--v1:#3a51b5;--v2:#24702f}
+[data-theme=teevaux] body{background:linear-gradient(#230807,#6e1a12 55%,#93400f)}
+[data-theme=teevaux] nav{justify-content:center;border-bottom:2px solid #d9a441}
+[data-theme=teevaux] :is(nav button,h2,h3){color:var(--accent);font-family:"Trebuchet MS","Gill Sans",sans-serif;text-shadow:0 2px 2px #000}
+[data-theme=teevaux] nav button{border-radius:20px;font-size:15px;padding:5px 16px}
+[data-theme=teevaux] nav button.on{background:var(--main);border-color:#b7c3ff;color:#fff}
+[data-theme=teevaux] .card:not(.hold){border-radius:18px;border:2px solid var(--line);background:#2b0f0de6}
+[data-theme=teevaux] :is(button,select,input){border-radius:20px}
+[data-theme=teevaux] :is(button.main,.tabs button.on){border-color:#b7c3ff}
+[data-theme=teevaux] :is(input:not([type=checkbox]),select){background:#1a0807}
+[data-theme=teevaux] .bar{background:#3a100d}
+.boxes{display:flex;flex-wrap:wrap;gap:2px 18px;max-height:180px;overflow:auto}

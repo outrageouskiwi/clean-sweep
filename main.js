@@ -54,6 +54,14 @@ const actions = {
   setAuto: (id, on) => engine.setAuto(id, on),
   check: () => engine.poll(true),
   history: () => engine.history(100),
+  subs: () => engine.subs.all(),
+  subSearch: text => engine.subs.search(text),
+  subShow: series => engine.subs.show(series),
+  subAdd: (series, title, o) => engine.subs.add(series, title, o),
+  subChange: (id, o) => engine.subs.change(id, o),
+  subRemove: id => engine.subs.remove(id),
+  subOrder: ids => engine.subs.order(ids),
+  subSync: () => engine.subs.sync(),
   approveAll: () => engine.approveAll(),
   view: () => engine.view(),
   tools: () => engine.tools(),
@@ -101,6 +109,7 @@ app.whenReady().then(async () => {
   Menu.setApplicationMenu(WIN ? null : Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
   const unpacked = path.join(__dirname, 'scripts');
   engine = new Engine({ dataDir: app.getPath('userData'), scriptsDir: unpacked,
+    ...(process.env.DVR_API ? { api: process.env.DVR_API } : {}),
     ...(process.env.DVR_PATH ? { toolPath: process.env.DVR_PATH, settleMs: 2000, tickMs: 500 } : {}) });
   engine.on('change', changed); engine.on('progress', changed);
   engine.on('attention', j => notify('A recording needs you', j.name));

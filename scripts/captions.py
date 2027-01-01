@@ -66,7 +66,9 @@ def captions(video, srt, tmp, delay):
     name = re.sub(r"([\\':])", r"\\\1", video.replace("\\", "/") if os.name == "nt" else video)
     name = re.sub(r"([\\'\[\],;])", r"\\\1", name)
     raw = os.path.join(tmp, "raw.srt")
-    out(["ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i", "movie=%s[out+subcc]" % name,
+    # Each picture carries one of two caption channels, in turn. Left alone, FFmpeg stays with whichever a recording happens to
+    # begin with, and the second can hold filler such as HD@@HD@@. The captions of the program are in the first.
+    out(["ffmpeg", "-v", "error", "-nostdin", "-data_field", "first", "-f", "lavfi", "-i", "movie=%s[out+subcc]" % name,
          "-map", "0:s", "-c:s", "srt", "-f", "srt", raw], cwd=tmp)
     with open(raw, encoding="utf-8", errors="replace") as f:
         text = f.read()
@@ -100,6 +102,10 @@ def captions(video, srt, tmp, delay):
             f.write("%d\n%s --> %s\n%s\n\n" % (i, stamp(a), stamp(b), "\n".join(lines)))
     place(done, srt)
     words = " ".join(" ".join(c[2]) for c in caps)
+    length = (number(probe(video, "format=duration")) or 0) / 60
+    odd = sum(not (c.isalnum() or c.isspace()) for c in words) > len(words) / 2 or "@@" in words
+    if odd or length >= 5 and len(caps) < length:
+        print("\nCAPTIONS LOOK WRONG: %d in %d minutes, such as: %s" % (len(caps), round(length), " ".join(words.split())[:80]))
     print("\nCAPTIONS: %d saved, first at %s, last at %s\n  %s" % (len(caps), stamp(caps[0][0]), stamp(caps[-1][0]), srt))
     if rolled:
         print("  Repeated roll-up lines were removed.")
