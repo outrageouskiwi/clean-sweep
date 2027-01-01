@@ -2,7 +2,7 @@
 const { spawn } = require('child_process'), fs = require('fs'), path = require('path');
 (async () => {
   const [, , electron, out] = process.argv, D = out + '/data'; fs.rmSync(D, { recursive: true, force: true }); fs.mkdirSync(D, { recursive: true });
-  const s = await require('./standin')(); fs.writeFileSync(D + '/state.json', JSON.stringify({ settings: { setupDone: true, hdhr: s.url }, jobs: [] }));
+  const s = await require('./standin')(); fs.writeFileSync(D + '/state.json', JSON.stringify({ settings: { setupDone: true, hdhr: process.env.TYPED ? s.url : '' }, jobs: [] }));
   const x = spawn('xvfb-run', ['-a', electron, '--no-sandbox', '--remote-debugging-port=9334', path.join(__dirname, '..')], { env: { ...process.env, DVR_DATA: D, DVR_API: s.url + '/api/' }, detached: true, stdio: 'ignore' });
   const wait = t => new Promise(r => setTimeout(r, t));
   try {
@@ -12,11 +12,11 @@ const { spawn } = require('child_process'), fs = require('fs'), path = require('
     const c = (method, params = {}) => new Promise(r => { w.set(++n, r); ws.send(JSON.stringify({ id: n, method, params })); });
     const ev = async t => { const r = await c('Runtime.evaluate', { expression: t, awaitPromise: true, returnByValue: true }); return r.exceptionDetails ? 'ERR ' + r.exceptionDetails.exception?.description : r.result.value; };
     const shot = async f => fs.writeFileSync(`${out}/${f}.png`, Buffer.from((await c('Page.captureScreenshot')).data, 'base64'));
-    const click = async (t, i = 0) => { const k = await ev(`(()=>{const b=[...document.querySelectorAll('button')].filter(b=>b.offsetParent&&!b.disabled&&b.textContent===${JSON.stringify(t)});b[${i}]?.click();return b.length})()`); if (!k) console.log('MISSING BUTTON', t); await wait(450); };
+    const click = async (t, i = 0) => { const k = await ev(`(()=>{const b=[...document.querySelectorAll('button')].filter(b=>b.offsetParent&&!b.disabled&&b.textContent===${JSON.stringify(t)});b[${i}]?.click();return b.length})()`); if (!k) console.log('MISSING BUTTON', t); await wait(2300); };
     const text = () => ev("document.querySelector('#subs').innerText"), calls = () => s.log.splice(0), theme = async (t, dark) => { await c('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] }); await ev(`app.call('setSettings',{theme:'${t}'}).then(()=>refresh(true))`); await wait(250); };
     const search = async t => { await ev(`(()=>{const i=document.querySelector('#sub-search');i.value='${t}';i.dispatchEvent(new Event('input'))})()`); await click('Search'); };
     await c('Runtime.enable'); await c('Log.enable'); await wait(1200);
-    await click('Subscriptions'); await wait(600); console.log(await text()); await shot('list');
+    await click('Subscriptions'); console.log(await text()); await shot('list');
     await click('Remove…', 1); console.log('ask', calls(), await ev("document.querySelector('.ask').innerText")); await shot('remove'); await click('Cancel'); console.log('after cancel', calls());
     await search('fam'); await shot('results'); await click('Choose…'); await wait(300); await shot('add'); console.log(await text());
     await ev("document.querySelector('.boxes input').click()"); await wait(150); await click('Record this show'); console.log('ask', calls(), await ev("document.querySelector('.ask').innerText")); await click('Record this show'); await wait(500); console.log('added', calls(), await ev("document.querySelector('#toast').textContent"));

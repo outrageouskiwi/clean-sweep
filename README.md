@@ -7,7 +7,7 @@ A free Mac and Windows app for people who record TV with an HDHomeRun. It:
 - when it cuts, finds where the show starts if a recording begins early
 - saves the captions as an `.srt`
 - encodes to AV1, H.265 or H.264, as `.mp4` or `.mkv`
-- shows what your HDHomeRun is set to record, searches its guide, and adds, changes or removes shows after you confirm
+- shows what your HDHomeRun is set to record, with each show's picture, searches its guide, and adds, changes or removes shows after you confirm
 - names the result for Jellyfin and Plex, and moves it to your library when you approve it, or by itself
 
 If a cut looks off, it sets that recording aside for you to check.

@@ -15,6 +15,9 @@ const assert = require('assert'), http = require('http'), { Subs, moves } = requ
   await assert.rejects(subs.order(['1']), /changed somewhere else/); await assert.rejects(subs.change('1', o({ startPadding: 3601 })), /out of range/);
   assert.equal(await subs.remove('1'), ''); await assert.rejects(subs.remove('1'), /no longer/);
   s.opt.syncDown = true; assert.match(await subs.remove('2'), /could not be told/); s.opt.syncDown = false;
+  // As the app runs it: no find passed in and nothing typed in Settings, so the real network search has to find the HDHomeRun.
+  const real = new Subs({ address: () => '', api: s.url + '/api/' }); assert((await real.all()).rules.length); assert.equal((await real.search('colum'))[0].title, 'Columbo'); assert((await real.show('C2')).airings.length);
+  assert.equal(await real.add('MV5', 'Rear Window', o()), ''); assert.equal(s.log.at(-1), 'sync');
   // Two tuners: the keys are joined. A refused key never shows up in the message.
   const two = http.createServer((q, r) => r.end(JSON.stringify({ DeviceID: 'B2', DeviceAuth: 'keyB' }))); await new Promise(r => two.listen(0, '127.0.0.1', r));
   const both = mk(async () => ({ devices: [{ base: `http://127.0.0.1:${two.address().port}`, storage: '' }] })); s.opt.auth = s.AUTH + 'keyB'; assert((await both.rules()).length);

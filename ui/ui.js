@@ -130,7 +130,9 @@ function card(j) {
     return c;
   }
   if (j.hold) c.append(el('div', { class: 'hold' }, j.hold.kind === 'start' ? "I'm not sure where this show starts. The end of the prior program may still be at the beginning." : j.hold.text), el('div', { class: 'row' }, holdButtons(j)));
-  if (j.report && ['start', 'nocut', 'preview'].includes(j.hold?.kind) || j.report && j.step === 'review') c.append(el('details', { open: opened.has(j.id), on: { toggle: e => { e.target.open ? opened.add(j.id) : opened.delete(j.id); } } }, el('summary', { class: 'dim' }, mark ? 'What was marked' : 'What was cut (times in the original)'), el('pre', {}, j.report)));
+  const jumped = j.jumps || [];
+  if (jumped.length && (['start', 'nocut', 'preview'].includes(j.hold?.kind) || j.step === 'review')) c.append(el('div', { class: 'hold' }, jumped.map(t => el('div', {}, t))));
+  if (j.report && ['start', 'nocut', 'preview'].includes(j.hold?.kind) || j.report && j.step === 'review') c.append(el('details', { open: opened.has(j.id), on: { toggle: e => { e.target.open ? opened.add(j.id) : opened.delete(j.id); } } }, el('summary', { class: 'dim' }, mark ? 'What was marked' : 'What was cut (times in the original)'), el('pre', {}, j.report.split('\n').filter(l => !l.startsWith("The recording's timing jumps")).join('\n'))));
   if (j.warning) c.append(el('div', { class: 'hold' }, j.warning));
   if (editing?.id === j.id) { c.append(nameForm(j)); return c; }
   if (!j.nameReady && !j.saveTo) c.append(el('div', { class: 'hold' }, "I can't tell the season and episode from the file name. Fill in the name before you approve it."));
@@ -540,15 +542,28 @@ function subPage(c) {
     c.failed ? el('div', { class: 'hold' }, `The guide for this ${what} could not be read. ${c.failed}`) : '',
     g ? el('div', { class: 'card' }, el('h3', {}, 'In the guide'), g.airings.length ? g.airings.map(air) : el('p', { class: 'dim' }, 'No upcoming airings in the guide right now.')) : ''];
 }
+// A show's picture in front of its row. Its first letter holds the place until the picture arrives, and stays if none does.
+const noPicture = new Set();
+function icon(url, title, small) {
+  const box = el('span', { class: small ? 'icon small' : 'icon', ariaHidden: 'true' }, el('span', {}, (title.replace(/^(the|a|an) /i, '').match(/[\p{L}\p{N}]/u)?.[0] || '•').toUpperCase()));
+  if (url && !noPicture.has(url)) {
+    const img = el('img', { alt: '', loading: 'lazy' });
+    img.addEventListener('load', () => box.classList.add('has'));
+    img.addEventListener('error', () => { noPicture.add(url); img.remove(); });
+    img.src = url; box.append(img);
+  }
+  return box;
+}
 function subList() {
   const d = subs.data, up = id => d.upcoming.filter(u => u.rule === id && !u.skip).sort((a, b) => a.start - b.start), series = d.rules.filter(r => !r.once), once = d.rules.filter(r => r.once).sort((a, b) => a.once - b.once);
   const stop = r => askSub('remove' + r.id, r.once ? [`Stop this one-time recording of "${r.title}"?`, `${showTime(r.once)} on channel ${r.channels.join(', ')} will not be recorded.`] : [`Stop recording "${r.title}"?`, 'Your HDHomeRun will not record any more of it. Recordings you already have stay.'], r.once ? 'Stop this recording' : 'Stop recording it', sendSub(`"${r.title}" will no longer record.`, 'subRemove', r.id));
-  const row = r => { const n = up(r.id), a = n[0]; return el('div', {}, el('div', { class: 'rec' }, el('div', { class: 'grow' }, el('div', {}, el('b', {}, r.title), isFilm(r) && !r.once ? ' (movie)' : ''),
+  const picture = r => r.image || d.upcoming.find(u => u.rule === r.id && u.image)?.image;
+  const row = r => { const n = up(r.id), a = n[0]; return el('div', {}, el('div', { class: 'rec' }, icon(picture(r), r.title), el('div', { class: 'grow' }, el('div', {}, el('b', {}, r.title), isFilm(r) && !r.once ? ' (movie)' : ''),
     el('div', { class: 'dim' }, r.once ? [`${showTime(r.once)} on channel ${r.channels.join(', ')}`, ...pads(r)].join(' · ') : summary(r, isFilm(r))),
     r.once ? '' : a ? el('div', {}, `Next: ${showTime(a.start)}, ${a.channel}${[a.number, a.episode].filter(Boolean).length ? ` · ${[a.number, a.episode].filter(Boolean).join(' ')}` : ''}${n.length > 1 ? ` (and ${n.length - 1} more)` : ''}`) : ''),
     btn('Change…', () => openSub(r.series, r.title, r)), btn('Remove…', () => stop(r), 'risk')), subAsk('remove' + r.id)); };
   const o = subs.order, shift = (i, by) => { const x = o.splice(i, 1)[0]; o.splice(i + by, 0, x); subs.ask = null; draw(); };
-  const orderRow = (id, i) => { const r = series.find(x => x.id === id); return el('div', { class: 'rec' }, el('span', { class: 'dim num' }, String(i + 1)), el('span', { class: 'grow' }, r.title),
+  const orderRow = (id, i) => { const r = series.find(x => x.id === id); return el('div', { class: 'rec' }, el('span', { class: 'dim num' }, String(i + 1)), icon(picture(r), r.title, true), el('span', { class: 'grow' }, r.title),
     el('button', { disabled: !i || subs.busy, ariaLabel: `Move ${r.title} up`, on: { click: () => shift(i, -1) } }, '↑'), el('button', { disabled: i === o.length - 1 || subs.busy, ariaLabel: `Move ${r.title} down`, on: { click: () => shift(i, 1) } }, '↓'),
     el('button', { disabled: !i || subs.busy, on: { click: () => shift(i, -i) } }, 'To the top')); };
   const moved = o && o.some((id, i) => id !== series[i].id);
@@ -568,7 +583,7 @@ function drawSubs() {
     subs.warning ? el('div', { class: 'hold' }, subs.warning, el('div', { class: 'row' }, subs.warning.includes('Tell it again') ? btn('Tell it again', async () => { try { subs.warning = await call('subSync'); if (!subs.warning) toast('Your HDHomeRun knows about the change.', true); } catch {} draw(); }) : '', btn('Dismiss', () => { subs.warning = ''; draw(); }))) : '',
     subs.failed ? el('div', { class: 'hold' }, subs.failed) : '', subs.data?.problem ? el('div', { class: 'hold' }, subs.data.problem) : '',
     ...(res ? [el('div', { class: 'card' }, el('div', { class: 'row', style: 'margin-top:0' }, el('h3', { class: 'grow' }, `Found for "${res.text}" (${res.list.length === 100 ? 'first 100' : res.list.length})`), btn('Back to subscriptions', () => { subs.results = null; draw(); })),
-      res.list.length ? res.list.map(x => { const rule = rules.find(r => r.series === x.series && !r.once); return el('div', { class: 'rec' }, el('span', { class: 'grow' }, x.title, x.movie ? el('span', { class: 'dim' }, ' (movie)') : ''), rule || x.on ? el('span', { class: 'ok' }, '✓ Set to record') : '', btn(rule ? 'Change…' : 'Choose…', () => openSub(x.series, x.title, rule))); }) : el('p', { class: 'dim' }, 'Nothing by that name in the guide right now.'))]
+      res.list.length ? res.list.map(x => { const rule = rules.find(r => r.series === x.series && !r.once); return el('div', { class: 'rec' }, icon(x.image || rule?.image, x.title), el('span', { class: 'grow' }, x.title, x.movie ? el('span', { class: 'dim' }, ' (movie)') : ''), rule || x.on ? el('span', { class: 'ok' }, '✓ Set to record') : '', btn(rule ? 'Change…' : 'Choose…', () => openSub(x.series, x.title, rule))); }) : el('p', { class: 'dim' }, 'Nothing by that name in the guide right now.'))]
       : subs.data ? subList() : subs.loading ? [el('p', { class: 'dim' }, 'Reading your subscriptions…')] : []),
   ]).flat(Infinity).filter(Boolean));
 }

@@ -11,6 +11,9 @@ are never overwritten, and no logs are left.
 """
 import os, re, shutil, subprocess, sys, tempfile
 
+sys.dont_write_bytecode = True          # nothing is added to the app's own folder
+from cut_commercials import smoothed
+
 # Picture settings. A lower CRF looks better and makes a bigger file.
 # For AV1 a lower preset number is slower and packs better.
 VIDEO = {
@@ -171,7 +174,7 @@ def main():
     if "ac4" in sound:
         stop("the sound in this recording is Dolby AC-4, which ATSC 3.0 channels use. This script can't read it. Open the recording in the Clean Sweep app, which converts the sound first.")
     with tempfile.TemporaryDirectory() as tmp:
-        encode(video, result, tmp, picked["--video"], picked["--audio"], chapters, picked["--hevc"])
+        encode(smoothed(video, tmp), result, tmp, picked["--video"], picked["--audio"], chapters, picked["--hevc"])
     print("\nThe recording was not changed.")
 
 

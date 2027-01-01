@@ -9,6 +9,9 @@ are never overwritten, and no logs are left.
 """
 import os, re, shutil, subprocess, sys, tempfile
 
+sys.dont_write_bytecode = True          # nothing is added to the app's own folder
+from cut_commercials import smoothed
+
 # Picture settings. A lower CRF looks better and makes a bigger file.
 # A lower preset is slower and packs better.
 CRF = "30"
@@ -168,10 +171,11 @@ def main():
         stop("this file already exists, so nothing was done:\n  " + mp4)
     if not probe(video, "stream=codec_name", "-select_streams", "a"):
         stop("this recording has no audio track.")
-    v = number(probe(video, "stream=start_time", "-select_streams", "v:0"))
-    whole = number(probe(video, "format=start_time"))
-    delay = round((v - whole) * 1000) if v is not None and whole is not None else 0
     with tempfile.TemporaryDirectory() as tmp:
+        video = smoothed(video, tmp)
+        v = number(probe(video, "stream=start_time", "-select_streams", "v:0"))
+        whole = number(probe(video, "format=start_time"))
+        delay = round((v - whole) * 1000) if v is not None and whole is not None else 0
         if os.path.exists(srt):
             print("\nCAPTIONS: the .en.srt is already there and was left alone.")
         else:

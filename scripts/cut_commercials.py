@@ -16,6 +16,7 @@ The original recording is never changed. Nothing is transcoded. No logs are left
 import os, re, shutil, subprocess, sys, tempfile
 
 FIRST_MINUTE = 60.0         # a piece that ends before this, ahead of a cut, is the prior program
+WRAP = 2 ** 33 / 90000      # where a recording's clock starts over (33 bits at 90 kHz)
 REPO = "https://github.com/erikkaashoek/Comskip"
 COMMIT = "9d10ec8"          # the version this script was tested with
 PACKAGES = ["autoconf", "automake", "libtool", "pkgconf", "argtable"]
@@ -102,6 +103,45 @@ def codecs(path):
     a = [x.strip(",") for x in probe(path, "stream=codec_name", "-select_streams", "a") if x.strip(",")]
     # A transport stream can list each track twice (once under its program).
     return v[:1], sorted(set(a))
+
+
+def jumps(path):
+    """Places where the recording's own clock leaps, as (seconds into the recording, size of the leap).
+    FFmpeg closes a leap of more than 10 seconds (its -dts_delta_threshold) whenever it copies or encodes."""
+    found, first, last = [], None, None
+    for line in probe(path, "packet=dts_time", "-select_streams", "v:0"):
+        t = number(line.split(",")[0])
+        if t is None:
+            continue
+        first = t if first is None else first
+        leap = 0.0 if last is None else (t - last + WRAP / 2) % WRAP - WRAP / 2      # the clock rolling over is not a leap
+        if abs(leap) > 10:
+            found.append((last - first - sum(size for _, size in found), leap))
+        last = t
+    return found
+
+
+def packets(path):
+    """How many pieces of picture and of each sound track the file holds."""
+    count = lambda kind: sorted({x.strip(",") for x in probe(path, "stream=index,nb_read_packets", "-select_streams", kind, "-count_packets") if x.strip(",")})
+    return [sorted(x.split(",")[-1] for x in count(kind)) for kind in ("v:0", "a")]
+
+
+def steady(video, muxer, tmp):
+    """A copy with the leaps in its clock closed, so that Comskip, the cut points and the length check all count the same way."""
+    copy = os.path.join(tmp, "steady" + (".ts" if muxer == "mpegts" else ".mpg"))
+    out(["ffmpeg", "-v", "error", "-nostdin", "-i", video, "-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-copyinkf", "-f", muxer, copy])
+    if packets(video) != packets(copy) or jumps(copy):
+        stop("this recording's timing has a jump that could not be repaired, so nothing was cut.")
+    return copy
+
+
+def smoothed(path, tmp):
+    """The file to read: the recording itself, or a copy with the leaps closed. For the caption and encode steps."""
+    kind = probe(path, "format=format_name")[0].strip().strip(",")
+    if kind not in ("mpegts", "mpeg") or not jumps(path):
+        return path
+    return steady(path, "mpegts" if kind == "mpegts" else "vob", tmp)
 
 
 def scan(cmd, cwd):
@@ -202,9 +242,16 @@ def main():
     muxer = "mpegts" if kind == "mpegts" else "vob"
     comskip = None if trim else get_comskip()
 
+    leaps = jumps(video)
     with tempfile.TemporaryDirectory() as tmp:
-        if shutil.disk_usage(tmp).free < (0 if mark else 1) * os.path.getsize(video) * 2.2:
+        if shutil.disk_usage(tmp).free < ((0 if mark else 2.2) + (1.1 if leaps else 0)) * os.path.getsize(video):
             stop("not enough free space for the temporary pieces.")
+        original = video
+        if leaps:
+            for at, size in leaps:
+                print("The recording's timing jumps %d seconds %s at %s. Part of the show may be missing there, so check that moment."
+                      % (round(abs(size)), "ahead" if size > 0 else "back", clock(at)), flush=True)
+            video = steady(original, muxer, tmp)
         ini = os.path.join(tmp, "comskip.ini")
         with open(ini, "w") as f:
             f.write("output_edl=1\noutput_default=1\n" + tuning)
@@ -310,7 +357,7 @@ def main():
         expected, got = sum(b - a for a, b in keep), duration(joined)
         if abs(expected - got) > 3:
             stop("the new copy is %s long but should be %s, so it was thrown away." % (clock(got), clock(expected)))
-        if codecs(video) != codecs(joined):
+        if codecs(original) != codecs(joined):
             stop("the tracks in the new copy do not match the recording, so it was thrown away.")
         partial = result + ".partial"
         try:
