@@ -1,0 +1,11 @@
+Clean Sweep uses a small separate program, "ac4-ffmpeg", for one thing: reading the Dolby AC-4 sound of ATSC 3.0
+recordings and saving it as AC-3 (Dolby Digital).
+
+It is FFmpeg 9.1 with an AC-4 decoder, from https://github.com/ferrellsl/ffmpeg-ac4 (branch ffmpeg-9.1, commit 34dffa60),
+unchanged. It is free software under the GNU Lesser General Public License, version 2.1 or later. See "FFmpeg (LGPL).txt".
+
+Its complete source is in "ffmpeg-ac4 34dffa60.tar.gz". scripts/build_ac4.py is the script that builds it, with every
+option used. On Windows the built program comes with the app. On a Mac the app builds it from this source the first time
+it meets a recording with AC-4 sound.
+
+Dolby and AC-4 are trademarks of Dolby Laboratories. Clean Sweep is not made, licensed or endorsed by Dolby.

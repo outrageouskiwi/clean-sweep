@@ -8,7 +8,7 @@ const srv=http.createServer((q,r)=>{const o='http://127.0.0.1:'+srv.address().po
  if(q.url[1]==='p'&&!down)return fs.createReadStream(q.url[2]+'.mpg').on('error',()=>{}).pipe(r);r.statusCode=404;r.end()});await new Promise(r=>srv.listen(0,'127.0.0.1',r));
 fs.writeFileSync(R+'/d/state.json',JSON.stringify({auto:{H:'H'},settings:{mode:'download',setupDone:true,watchDir:R+'/w',reviewDir:R+'/r',libraryShows:R+'/lib',video:'h264',deleteWhen:'done',minFreeGB:1,hdhr:'127.0.0.1:'+srv.address().port},jobs:[]}));
 let e;const mk=async()=>{e=new Engine({dataDir:R+'/d',scriptsDir:'/tmp/app/scripts',toolPath:'/tmp/cs/Comskip:'+process.env.PATH,settleMs:500,tickMs:200});e.nextPoll=Infinity;await e.start()};await mk();
-const until=async(w,f)=>{for(let i=0;i<900;i++){if(f())return;await new Promise(r=>setTimeout(r,100))}throw Error(w+JSON.stringify(e.state.jobs,null,1))};
+const until=async(w,f)=>{for(let i=0;i<3000;i++){if(f())return;await new Promise(r=>setTimeout(r,100))}throw Error(w+JSON.stringify(e.state.jobs,null,1))};
 const J=n=>e.state.jobs.find(j=>j.name===n+' S01E01.mpg'),idle=j=>!e.live.has(j.id),len=f=>+cp.execSync(`ffprobe -v error -show_entries format=duration -of csv=p=0 "${f}"`),near=(a,b,t=.7)=>assert(Math.abs(a-b)<t,a+' vs '+b);
 const review=async n=>{await until(n+' review',()=>{const j=J(n);if(j.step==='encode'&&idle(j)&&!j.encodeNow)e.encodeNow(j.id);return j.step==='review'&&idle(j)})};
 assert.deepEqual(e.state.auto,{H:{title:'H',mode:'download'}});

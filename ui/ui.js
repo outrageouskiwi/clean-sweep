@@ -103,6 +103,7 @@ function holdButtons(j) {
     case 'nocut': if (j.options.mark) return [j.hasOriginal && play('original', 'Play the original'), accept('Use it without marks', 'main')];
       return [find('Find the start…', 'main'), j.hasOriginal && play('original', 'Play the original'), accept('Use it uncut')];
     case 'nocaptions': return [accept('Continue without an .srt', 'main')];
+    case 'sound': return [j.hasOriginal && play('original', 'Play the original'), accept('Continue with the gaps', 'main')];
     case 'srtgone': return [accept('Continue without an .srt', 'main')];
     case 'short': return [play('original', 'Play it'), btn('Download again', act('decide', j.id, 'retry'), 'main'), accept('Use it anyway')];
     default: return [btn('Try again', act('decide', j.id, 'retry'), 'main')];
@@ -113,7 +114,7 @@ function card(j) {
   const m = j.meta, two = n => String(n).padStart(2, '0');
   const title = m.title + (m.year ? ` (${m.year})` : '') + (m.kind === 'show' && j.nameReady ? ` S${two(m.season)}E${two(m.episode)}` : '');
   const mark = j.options.mark && !j.options.noCut, gone = j.keep ? 'The original file stays.' : j.source === 'watch' ? 'The file in the watch folder stays.' : 'The local copy is deleted.';
-  const c = el('div', { class: 'card' }, el('h3', {}, title), el('div', { class: 'dim path' }, j.name), j.auto ? el('div', { class: 'dim' }, 'Brought in by Always import') : '');
+  const c = el('div', { class: 'card' }, el('h3', {}, title), el('div', { class: 'dim path' }, j.name), j.auto ? el('div', { class: 'dim' }, 'Brought in by Always import') : '', j.sound?.layout ? el('div', { class: 'dim' }, `ATSC 3.0 sound: Dolby AC-4 converted to AC-3, ${j.sound.layout}`) : '');
   if (j.step === 'done') { c.append(el('div', { class: 'dim path' }, (j.saveTo ? 'Original saved: ' : 'In your library: ') + j.stored)); if (j.warning) c.append(el('div', { class: 'hold' }, j.warning));
     if (j.offHdhr) c.append(el('div', { class: 'dim' }, 'Deleted from the HDHomeRun.')); else if (j.rec) c.append(el('div', { class: 'row' }, btn('Delete from HDHomeRun…', () => askDelete(j.rec))), deleteForm(j.rec));
     return c; }
@@ -331,7 +332,7 @@ async function install() { const p = call('installFfmpeg'); await refresh(true);
 function windowsTools(t) {
   if (!t) return [el('div', { class: 'dim' }, 'Checking…')];
   const ok = t.ffmpeg && t.comskip;
-  return [line(t.python, 'Python', 'missing from the app folder. Extract the whole .zip again'), line(t.ffmpeg, 'FFmpeg', 'not downloaded yet'), line(t.comskip, 'Comskip', 'goes in place with FFmpeg'),
+  return [line(t.python, 'Python', 'missing from the app folder. Extract the whole .zip again'), line(t.ffmpeg, 'FFmpeg', 'not downloaded yet'), line(t.comskip, 'Comskip', 'goes in place with FFmpeg'), line(t.ac4, 'AC-4 sound (ATSC 3.0)', 'missing from the app folder. Extract the whole .zip again'),
     ok ? '' : el('div', { class: 'dim' }, "FFmpeg is a 92 MB download from the FFmpeg builds project on GitHub. It goes in Clean Sweep's own folder and nothing else on this PC changes."),
     el('div', { class: 'row' }, el('span', { id: 'installing' }, installing()), view.installing !== null ? '' : btn('Check again', checkTools), !ok && view.installing === null ? btn('Download the tools', install, 'main') : '')];
 }
@@ -359,7 +360,8 @@ function drawSettings() {
       el('div', { class: 'row', style: 'align-items:flex-end' },
         el('label', { class: 'f' }, 'Video', choose('video', [['av1', 'AV1'], ['h265', 'H.265'], ['h264', 'H.264']])),
         el('label', { class: 'f' }, 'Audio', choose('audio', [['copy', 'Passthrough (unchanged)'], ['aac', 'M4A (AAC)'], ['mp3', 'MP3 (stereo)'], ['flac', 'FLAC']])),
-        el('label', { class: 'f' }, 'File format', choose('format', [['mp4', 'MP4'], ['mkv', 'MKV']])))),
+        el('label', { class: 'f' }, 'File format', choose('format', [['mp4', 'MP4'], ['mkv', 'MKV']]))),
+      el('div', { class: 'dim' }, 'ATSC 3.0 recordings with Dolby AC-4 sound are the exception to Passthrough: AC-4 is always converted to AC-3 (Dolby Digital) first, because the released FFmpeg does not support AC-4.')),
     el('div', { class: 'card row', style: 'margin-top:0' }, el('div', { class: 'grow' }, el('h3', {}, 'Finding commercials'),
       el('div', { class: 'dim' }, Object.keys(view.comskip).length ? `${Object.keys(view.comskip).length} Comskip setting(s) changed` : "Using Comskip's own settings")), btn('Comskip settings…', () => { tab = 'comskip'; tune = null; draw(); })),
     el('div', { class: 'card' }, el('h3', {}, 'Cutting and deleting'),
@@ -370,7 +372,7 @@ function drawSettings() {
     el('div', { class: 'card' }, el('h3', {}, 'Encode between'), el('div', { class: 'dim' }, 'No new encode starts after the end time, but one already running finishes.'), el('div', { class: 'row' }, time('nightStart'), 'and', time('nightEnd'))),
     el('div', { class: 'card' }, el('h3', {}, `Tools on ${HERE}`), WIN ? windowsTools(t) : [t ? [
       line(t.brew, 'Homebrew', 'install it from brew.sh, then check again'), line(t.python, 'Python 3', 'not found'),
-      line(t.ffmpeg, 'ffmpeg with AV1', t.brew ? 'not found' : 'needs Homebrew first'), line(t.comskip, 'Comskip', 'installs itself with the first recording')] : el('div', { class: 'dim' }, 'Checking…'),
+      line(t.ffmpeg, 'ffmpeg with AV1', t.brew ? 'not found' : 'needs Homebrew first'), line(t.comskip, 'Comskip', 'installs itself with the first recording'), line(t.ac4, 'AC-4 sound', 'sets itself up with the first ATSC 3.0 recording that needs it')] : el('div', { class: 'dim' }, 'Checking…'),
       el('div', { class: 'row' }, btn('Check again', checkTools), t && t.brew && !t.ffmpeg && btn('Install ffmpeg', async () => { toolsState = null; draw(); try { await call('installFfmpeg'); } catch {} checkTools(); }))]));
 }
 const LOOK = [[1, 'Black or plain-color frames'], [2, 'Channel logo'], [4, 'Scene changes'], [8, 'Resolution changes'], [16, 'Closed captions'], [32, 'Aspect ratio changes'], [64, 'Silence']];
@@ -463,6 +465,7 @@ function drawAbout() {
     el('div', { class: 'card' }, el('h3', {}, 'Built with open source'),
       credit('Comskip', 'comskip', 'Finds the commercials. GNU GPL version 2 or later. ' + (WIN ? 'Comes with Clean Sweep as a separate program, with its source code in the license files.' : 'Installed separately the first time it is needed.')),
       credit('FFmpeg', 'ffmpeg', 'Reads, cuts and encodes video and audio, using SVT-AV1, x264, x265 and LAME. Installed separately ' + (WIN ? 'from the FFmpeg builds project' : 'through Homebrew') + ', under each project\'s own license.'),
+      credit('FFmpeg with AC-4', 'ac4', 'Reads the Dolby AC-4 sound of ATSC 3.0 recordings. GNU LGPL version 2.1 or later, with its source code in the license files. ' + (WIN ? 'Comes with Clean Sweep as a separate program.' : 'Built on this Mac the first time it is needed.') + ' Not made or endorsed by Dolby.'),
       WIN ? credit('Python', null, 'Runs the steps that cut and encode. Python Software Foundation License. Comes with Clean Sweep.') : credit('Homebrew', 'homebrew', 'Installs the tools above. BSD 2-Clause.'),
       credit(`Electron ${info?.electron || ''}`, 'electron', 'Runs the app window. MIT. Includes Chromium and Node.js.'),
       el('div', { class: 'row' }, btn('Show license files', act('licenses')))),

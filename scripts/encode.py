@@ -139,7 +139,7 @@ def main():
     if not sound:
         stop("this recording has no audio track.")
     if "ac4" in sound:
-        stop("the sound in this recording is Dolby AC-4, which ATSC 3.0 channels use. FFmpeg can't read or copy it yet, so this recording can't be processed.")
+        stop("the sound in this recording is Dolby AC-4, which ATSC 3.0 channels use. This script can't read it. Open the recording in the Clean Sweep app, which converts the sound first.")
     with tempfile.TemporaryDirectory() as tmp:
         encode(video, result, tmp, picked["--video"], picked["--audio"], chapters)
     print("\nThe recording was not changed.")

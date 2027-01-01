@@ -22,17 +22,21 @@ Designed by outrageouskiwi, coded by Claude.
 - macOS 13 or later
 - [Homebrew](https://brew.sh) and `brew install ffmpeg` (the app has a button for ffmpeg)
 - Comskip, which the app builds and installs by itself the first time it cuts a recording
+- For ATSC 3.0 recordings, the AC-4 reader, which the app builds by itself from the source it comes with, the first time it needs it
 
 ## What it needs on Windows
 
 - 64-bit Windows 10 version 22H2 or later, or Windows 11
 - FFmpeg, which the app downloads from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) when you press Download the tools. It goes in the app's own folder
 
-Comskip and Python come with the app. The Windows version is new and was tested with Wine, not yet on a real PC.
+Comskip, Python and the AC-4 reader come with the app. The Windows version is new and was tested with Wine, not yet on a real PC.
 
 ## ATSC 3.0
 
-- Recordings with Dolby AC-4 sound, which ATSC 3.0 channels use, can't be processed. FFmpeg has no released support for AC-4 sound, and the app says so when it meets one.
+- Recordings with Dolby AC-4 sound, which ATSC 3.0 channels use, work from version 1.5.0 on. The released FFmpeg can't read AC-4, so the app first makes a copy with AC-3 (Dolby Digital) sound and the picture untouched, using a small separate FFmpeg with an [AC-4 decoder](https://github.com/ferrellsl/ffmpeg-ac4). Everything after that works on the copy. 5.1 stays 5.1.
+- This means Passthrough gives you AC-3, not the original AC-4.
+- It was tested with one real 31-minute broadcast recording. AC-4 comes in several kinds, and the decoder doesn't support all of them. The app says so if it can't read one.
+- Captions come from the ordinary TV captions inside the picture. Captions sent only in the newer ATSC 3.0 track are not read.
 - Copy-protected (DRM) recordings can't be processed.
 - ATSC 1.0 recordings work.
 
@@ -46,12 +50,13 @@ The app includes a command line tool. The Automate tab shows how to use it. `cle
 npx electron@45.8.3 .
 ```
 
-On Windows, first put these in a folder named `windows` beside `main.js`: `python\` (the `tools` folder of the [python NuGet package](https://www.nuget.org/packages/python)) and `comskip\comskip.exe` (built with `tools/build-comskip-win.sh`). The downloadable app already has them.
+On Windows, first put these in a folder named `windows` beside `main.js`: `python\` (the `tools` folder of the [python NuGet package](https://www.nuget.org/packages/python)) and `comskip\comskip.exe` (built with `tools/build-comskip-win.sh`), and `ac4\ac4-ffmpeg.exe` (built with `scripts/build_ac4.py --windows`). The downloadable app already has them.
 
 ## How it is put together
 
 - `lib/engine.js`: the queue and every step, with no window needed
 - `lib/platform.js`: everything that differs between Mac and Windows
+- `lib/ac4.js`: converting the AC-4 sound of ATSC 3.0 recordings
 - `lib/hdhr.js`, `lib/discover.js`: listing, downloading and finding HDHomeRun devices
 - `lib/control.js`, `cli.js`, `bin/cleansweep`: the command line
 - `scripts/`: the Python scripts that cut, save captions and encode
@@ -60,4 +65,4 @@ On Windows, first put these in a folder named `windows` beside `main.js`: `pytho
 
 ## License
 
-MIT, see `LICENSE`. Comskip, FFmpeg, Python and the other tools are separate programs and keep their own licenses. The Windows app includes Comskip with its source code, see `licenses/windows`.
+MIT, see `LICENSE`. Comskip, FFmpeg, Python and the other tools are separate programs and keep their own licenses. The Windows app includes Comskip with its source code, see `licenses/windows`. The AC-4 reader is under the GNU LGPL 2.1 or later, and both apps include its source code, see `licenses/ac4`.

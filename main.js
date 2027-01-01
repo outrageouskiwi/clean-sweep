@@ -41,7 +41,7 @@ function notify(title, body) {
 }
 
 const LINKS = {
-  comskip: 'https://github.com/erikkaashoek/Comskip', ffmpeg: 'https://ffmpeg.org', electron: 'https://www.electronjs.org', homebrew: 'https://brew.sh',
+  comskip: 'https://github.com/erikkaashoek/Comskip', ffmpeg: 'https://ffmpeg.org', ac4: 'https://github.com/ferrellsl/ffmpeg-ac4', electron: 'https://www.electronjs.org', homebrew: 'https://brew.sh',
   plex: 'https://support.plex.tv/articles/naming-and-organizing-your-tv-show-files/',
   hdhomerun: 'https://info.hdhomerun.com/info/dvr_api', jellyfin: 'https://jellyfin.org/docs/general/server/media/shows/', login: 'https://support.apple.com/guide/mac-help/open-items-automatically-when-you-log-in-mh15189/mac',
 };

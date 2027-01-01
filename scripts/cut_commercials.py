@@ -134,8 +134,8 @@ def readable(path):
         stop("this file can't be read as a .ts or .mpg recording%s. Copy-protected (DRM) recordings can't be processed." %
              (" (ffprobe says: %s)" % kind if kind else ""))
     if "codec_name=ac4" in r.stdout:
-        stop("the sound in this recording is Dolby AC-4, which ATSC 3.0 channels use. FFmpeg can't read or copy it yet, "
-             "so this recording can't be processed. Where a channel also has an ATSC 1.0 version, record that one instead.")
+        stop("the sound in this recording is Dolby AC-4, which ATSC 3.0 channels use. This script can't "
+             "read it. Open the recording in the Clean Sweep app, which converts the sound first.")
     return kind
 
 
