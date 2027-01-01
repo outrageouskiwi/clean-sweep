@@ -83,6 +83,7 @@ const actions = {
   encodeNow: id => engine.encodeNow(id),
   approve: id => engine.approve(id),
   drop: id => engine.drop(id),
+  dropMany: ids => engine.dropMany(ids),
   clearDone: () => engine.clearDone(),
   play: async (id, which) => { const e = await shell.openPath(await engine.playable(id, which)); if (e) throw new Error(e); },
   reveal: async (id, which) => shell.showItemInFolder(await engine.playable(id, which)),

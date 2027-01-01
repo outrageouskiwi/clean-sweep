@@ -1,7 +1,7 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const WIN = app.windows, HERE = WIN ? 'this PC' : 'this Mac';
-let atLogin = false, view = null, tab = 'queue', recs = null, picked = new Set(), filter = '', loading = false, toolsState = null, editing = null, confirming = null, show = null, tune = null, kind = 'all', info = null, past = null, wiz = null, player = null, adding = false, find = '', removing = null, bulk = null, asking = null;
+let atLogin = false, view = null, tab = 'queue', recs = null, picked = new Set(), filter = '', loading = false, toolsState = null, editing = null, confirming = null, show = null, tune = null, kind = 'all', info = null, past = null, wiz = null, player = null, adding = false, find = '', removing = null, bulk = null, asking = null, clearing = null;
 const opened = new Set();
 
 // Text is always set as text, never as HTML.
@@ -123,6 +123,10 @@ function card(j) {
     j.step === 'encode' ? (j.encodeNow || view.night ? 'Next to encode' : `Encodes at ${view.settings.nightStart}`) : STEP[j.step]));
   // While the start is being found, the card shows nothing else, so no time from another video is on it.
   if (player?.id === j.id && !j.running) { c.append(startPanel(j)); return c; }
+  if (j.hold?.kind === 'never') {
+    c.append(el('div', { class: 'hold' }, j.hold.text), el('div', { class: 'row' }, sure(j.id, 'Remove', `Take this one off the list? ${gone}${j.source === 'hdhr' && !j.offHdhr ? ' The recording on your HDHomeRun stays.' : ''}`, act('drop', j.id))));
+    return c;
+  }
   if (j.hold) c.append(el('div', { class: 'hold' }, j.hold.kind === 'start' ? "I'm not sure where this show starts. The end of the prior program may still be at the beginning." : j.hold.text), el('div', { class: 'row' }, holdButtons(j)));
   if (j.report && ['start', 'nocut', 'preview'].includes(j.hold?.kind) || j.report && j.step === 'review') c.append(el('details', { open: opened.has(j.id), on: { toggle: e => { e.target.open ? opened.add(j.id) : opened.delete(j.id); } } }, el('summary', { class: 'dim' }, mark ? 'What was marked' : 'What was cut (times in the original)'), el('pre', {}, j.report)));
   if (j.warning) c.append(el('div', { class: 'hold' }, j.warning));
@@ -144,11 +148,32 @@ function card(j) {
 }
 
 const openFiles = () => btn('Open files…', act('addFiles'));
+// Taking many unfinished recordings off the list, a show at a time or by episode.
+function clearPage(c) {
+  const by = new Map(), js = view.jobs.filter(j => j.removable), left = view.jobs.filter(j => j.offHdhr && ['download', 'cut', 'captions', 'encode'].includes(j.step)).length;
+  for (const j of js) { const t = j.meta.title || j.name; if (!by.has(t)) by.set(t, []); by.get(t).push(j); }
+  const ids = js.filter(j => c.on.has(j.id)).map(j => j.id), n = ids.length, two = x => String(x).padStart(2, '0');
+  const ep = j => j.meta.kind === 'show' && j.meta.season !== null && j.meta.episode !== null ? `S${two(j.meta.season)}E${two(j.meta.episode)}` : j.name;
+  const box = list => { const k = list.filter(j => c.on.has(j.id)).length; return el('input', { type: 'checkbox', checked: k === list.length, indeterminate: k > 0 && k < list.length, disabled: !!c.busy, on: { change: e => { list.forEach(j => e.target.checked ? c.on.add(j.id) : c.on.delete(j.id)); draw(); } } }); };
+  const show = ([t, list]) => { const k = list.filter(j => c.on.has(j.id)).length, open = c.open.has(t);
+    return el('div', { style: 'padding:8px 0' }, el('div', { class: 'row', style: 'margin:0' }, el('label', { class: 'recl grow' }, box(list), el('div', { class: 'grow' }, el('div', {}, t), el('div', { class: 'dim' }, many(list.length) + (k && k < list.length ? `, ${k} checked` : '')))),
+      list.length > 1 ? btn(open ? 'Hide episodes' : 'Choose episodes', () => { open ? c.open.delete(t) : c.open.add(t); draw(); }) : ''),
+      ...(open ? list.slice().sort((a, b) => ep(a).localeCompare(ep(b), undefined, { numeric: true })).map(j => el('label', { class: 'check', style: 'margin-left:26px' }, box([j]), ep(j))) : [])); };
+  const go = el('button', { class: 'main', disabled: !n || !!c.busy, on: { click: async () => {
+    c.busy = true; draw();
+    try { const k = await call('dropMany', ids); toast(`Took ${many(k)} off the list.`, true); clearing = null; recs = null; } catch {}
+    c.busy = false; await refresh(true);
+  } } }, c.busy ? 'Removing…' : n ? `Remove ${many(n)}` : 'Remove');
+  return el('div', { class: 'card bulk' }, el('h3', {}, 'Remove recordings from this list'), el('div', {}, 'Check what to take off the list. Nothing is deleted from your HDHomeRun or your watch folder, and finished videos stay.'),
+    el('div', { class: 'dim' }, `If one was already downloaded, the copy on ${HERE} is deleted.`), el('div', { class: 'row' }, go, btn('Cancel', () => { clearing = null; draw(); })), ...[...by].sort((a, b) => b[1].length - a[1].length).map(show),
+    left ? el('div', { class: 'hold' }, `${many(left)} not listed here: deleted from the HDHomeRun, so the copy on ${HERE} may be the last one. Use Remove on the recording itself.`) : '');
+}
 function drawQueue() {
+  if (clearing) { $('#queue').replaceChildren(clearPage(clearing)); return; }
   const s = $('#queue'), js = view.jobs, groups = [
     ['Needs you', js.filter(j => j.hold)], ['Ready to review', js.filter(j => !j.hold && (j.step === 'review' || j.step === 'approve'))],
     ['In progress', js.filter(j => !j.hold && !['review', 'approve', 'done'].includes(j.step))]];
-  const out = js.length ? [el('div', { class: 'row', style: 'margin-top:0' }, el('span', { class: 'grow' }), openFiles())] : [];
+  const out = js.length ? [el('div', { class: 'row', style: 'margin-top:0' }, el('span', { class: 'grow' }), js.filter(j => j.removable).length > 1 ? btn('Remove several…', () => { clearing = { on: new Set(), open: new Set() }; draw(); $('main').scrollTop = 0; }) : '', openFiles())] : [];
   for (const [t, list] of groups) if (list.length) {
     const wait = t === 'In progress' && list.some(j => j.step === 'encode' && !j.running && !j.encodeNow) && !view.night;
     out.push(el('h2', { class: 'row' }, t, t === 'Ready to review' && list.filter(j => j.nameReady).length > 1 && btn('Approve all', act('approveAll')), wait && btn('Encode all now', act('encodeNow', null))), ...list.map(card));
@@ -509,7 +534,7 @@ async function refresh(force) {
   view = await call('view');
   if ($('#installing')) $('#installing').textContent = installing();
   // Leave a form alone while someone is typing or choosing in it.
-  if (!force && ((editing || player || removing) && tab === 'queue' || tab !== 'queue' && !(tab === 'hdhr' && bulk?.busy))) return;
+  if (!force && ((editing || player || removing || clearing) && tab === 'queue' || tab !== 'queue' && !(tab === 'hdhr' && bulk?.busy))) return;
   if (pressed) { late = true; return; }    // replacing a button mid-click would lose the click
   draw();
 }
@@ -517,7 +542,7 @@ let pressed = false, late = false;
 addEventListener('pointerdown', () => { pressed = true; }, true);
 // Only the window's own blur counts: pressing a button also blurs the field that was being typed in, and that comes before the click.
 for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, ev => (e !== 'blur' || ev.target === window) && setTimeout(() => { pressed = false; if (late) { late = false; refresh(false); } }, 0), true);
-document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => { closePlayer(); removing = null; asking = null; if (!bulk?.busy) bulk = null; tab = b.dataset.tab; confirming = null; draw(); if (tab === 'hdhr' && !recs) load(); if (tab === 'automate') { if (WIN) call('atLogin').then(v => { atLogin = v; draw(); }, () => {}); past = null; call('history').then(h => { past = h; draw(); }, () => {}); } }));
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => { closePlayer(); removing = null; asking = null; if (!clearing?.busy) clearing = null; if (!bulk?.busy) bulk = null; tab = b.dataset.tab; confirming = null; draw(); if (tab === 'hdhr' && !recs) load(); if (tab === 'automate') { if (WIN) call('atLogin').then(v => { atLogin = v; draw(); }, () => {}); past = null; call('history').then(h => { past = h; draw(); }, () => {}); } }));
 app.onChange(() => refresh(false));
 call('about').then(a => { info = a; draw(); });
 refresh(true).then(() => { if (!view.settings.setupDone) startSetup(); });
