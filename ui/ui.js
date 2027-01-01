@@ -1,7 +1,7 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const WIN = app.windows, HERE = WIN ? 'this PC' : 'this Mac';
-let atLogin = false, view = null, tab = 'queue', recs = null, picked = new Set(), filter = '', loading = false, toolsState = null, editing = null, confirming = null, show = null, tune = null, kind = 'all', info = null, past = null, wiz = null, player = null, adding = false, find = '', removing = null;
+let atLogin = false, view = null, tab = 'queue', recs = null, picked = new Set(), filter = '', loading = false, toolsState = null, editing = null, confirming = null, show = null, tune = null, kind = 'all', info = null, past = null, wiz = null, player = null, adding = false, find = '', removing = null, bulk = null, asking = null;
 const opened = new Set();
 
 // Text is always set as text, never as HTML.
@@ -113,7 +113,7 @@ function card(j) {
   const m = j.meta, two = n => String(n).padStart(2, '0');
   const title = m.title + (m.year ? ` (${m.year})` : '') + (m.kind === 'show' && j.nameReady ? ` S${two(m.season)}E${two(m.episode)}` : '');
   const mark = j.options.mark && !j.options.noCut, gone = j.keep ? 'The original file stays.' : j.source === 'watch' ? 'The file in the watch folder stays.' : 'The local copy is deleted.';
-  const c = el('div', { class: 'card' }, el('h3', {}, title), el('div', { class: 'dim path' }, j.name));
+  const c = el('div', { class: 'card' }, el('h3', {}, title), el('div', { class: 'dim path' }, j.name), j.auto ? el('div', { class: 'dim' }, 'Brought in by Always import') : '');
   if (j.step === 'done') { c.append(el('div', { class: 'dim path' }, (j.saveTo ? 'Original saved: ' : 'In your library: ') + j.stored)); if (j.warning) c.append(el('div', { class: 'hold' }, j.warning));
     if (j.offHdhr) c.append(el('div', { class: 'dim' }, 'Deleted from the HDHomeRun.')); else if (j.rec) c.append(el('div', { class: 'row' }, btn('Delete from HDHomeRun…', () => askDelete(j.rec))), deleteForm(j.rec));
     return c; }
@@ -174,7 +174,14 @@ function shows() {
 // Episodes in season and episode order; anything without a number goes last, oldest first.
 const order = (a, b) => (a.episodeNumber ? 0 : 1) - (b.episodeNumber ? 0 : 1) || a.episodeNumber.localeCompare(b.episodeNumber, undefined, { numeric: true }) || (a.start || 0) - (b.start || 0);
 
-async function bring(original) {
+// Recordings that are selected but not in the list on screen: another show's, or hidden by the TV shows and Movies buttons.
+const unseen = () => (recs?.recordings || []).filter(r => picked.has(r.id) && !(r.show === show && (kind === 'all' || r.movie === (kind === 'movies'))));
+const label = r => [r.title, r.episodeNumber, r.episodeTitle].filter(Boolean).join(' · ');
+async function bring(original, sure) {
+  const away = unseen();
+  // Nothing comes in that the person can't see: with selections in more than the show on screen, name them all first.
+  if (!sure && away.length) { const list = recs.recordings.filter(r => picked.has(r.id)); asking = { original, list, away: new Set(away.map(r => r.id)) }; draw(); $('main').scrollTop = 0; return; }
+  asking = null;
   try { await call('importHdhr', [...picked], original); picked.clear(); recs = null; tab = 'queue'; await refresh(true); } catch {}
 }
 // Deleting from the HDHomeRun is for good, so it names the recording, says what is missing, and needs a second press.
@@ -197,7 +204,56 @@ function deleteForm(id) {
       removing = null; picked.delete(id); await refresh(true); if (recs) load();
     } } }, d.busy ? 'Deleting…' : 'Delete from the HDHomeRun'), btn('Cancel', () => { removing = null; draw(); })));
 }
+function askPage(a) {
+  const n = a.list.filter(r => picked.has(r.id)).length, here = a.list.filter(r => !a.away.has(r.id)), away = a.list.filter(r => a.away.has(r.id));
+  const row = r => el('label', { class: 'rec' }, el('input', { type: 'checkbox', checked: picked.has(r.id), on: { change: e => { e.target.checked ? picked.add(r.id) : picked.delete(r.id); draw(); } } }),
+    el('div', { class: 'grow' }, el('div', {}, label(r)), el('div', { class: 'dim' }, [when(r), r.channel].filter(Boolean).join(' · '))));
+  return el('div', { class: 'card bulk' }, el('h3', {}, 'You also have recordings selected in other places'), el('div', {}, `Only the ones with a check are ${a.original ? 'downloaded' : 'imported'}.`),
+    here.length ? [el('h2', {}, `From the show on screen (${here.length})`), ...here.map(row)] : '', el('h2', {}, `Selected earlier, not on screen (${away.length})`), ...away.map(row),
+    el('div', { class: 'row' }, el('button', { class: 'main', disabled: !n, on: { click: () => bring(a.original, true) } }, `${a.original ? 'Download' : 'Import'} ${many(n)}`), btn('Cancel', () => { asking = null; draw(); })));
+}
+// Deleting several. Three things have to happen: read the list, include the unfinished ones on purpose, and type how many.
+async function askBulk() {
+  const away = new Set(unseen().map(r => r.id)), b = bulk = { away, list: null, on: new Set(), again: false, result: null }; removing = null; draw(); $('main').scrollTop = 0;
+  try { b.list = await call('deleteList', [...picked]); b.on = new Set(b.list.filter(x => !x.stop && !x.warning && !b.away.has(x.id)).map(x => x.id)); } catch { if (bulk === b) bulk = null; }
+  draw();
+}
+async function runBulk(b, typed) {
+  const ids = b.list.filter(x => b.on.has(x.id)).map(x => x.id);
+  b.busy = true; draw();
+  try { b.result = await call('deleteMany', ids, { typed, again: b.again, risky: b.list.filter(x => x.warning && b.on.has(x.id)).map(x => x.id) }); for (const id of b.result.gone) picked.delete(id); } catch {}
+  b.busy = false; await refresh(true); if (b.result) load();
+}
+const many = n => `${n} recording${n === 1 ? '' : 's'}`;
+function bulkPage(b) {
+  const back = (t = 'Cancel') => btn(t, () => { bulk = null; draw(); });
+  if (!b.list) return el('div', { class: 'card' }, 'Checking each recording…', el('div', { class: 'row' }, back()));
+  if (b.result) { const r = b.result, n = r.gone.length;
+    return el('div', { class: 'card' }, el('h3', {}, n === r.total ? `Deleted ${many(n)} from the HDHomeRun` : `Deleted ${n} of ${r.total}, then stopped`),
+      r.problem ? el('div', { class: 'hold' }, `It stopped here:\n${r.problem}`) : '', n < r.total ? el('p', {}, r.problem ? 'The ones after it were not touched.' : 'You pressed Stop. The rest were not touched.') : '', el('div', { class: 'row' }, back('Done'))); }
+  if (b.busy) { const d = view.deleting, stop = btn(d?.stopped ? 'Stopping…' : 'Stop', act('stopDeleting')); stop.disabled = !!d?.stopped;
+    return el('div', { class: 'card' }, el('h3', {}, 'Deleting from the HDHomeRun'), el('div', {}, d ? `${d.done} of ${d.total} deleted${d.name ? ' · ' + d.name : ''}` : 'Checking…'), el('progress', d ? { max: d.total, value: d.done } : {}), el('div', { class: 'row' }, stop, el('span', { class: 'dim' }, 'Stopping keeps the ones that are left.'))); }
+  const safe = b.list.filter(x => !x.stop && !x.warning && !b.away.has(x.id)), other = b.list.filter(x => !x.stop && !x.warning && b.away.has(x.id)), risky = b.list.filter(x => !x.stop && x.warning), held = b.list.filter(x => x.stop), n = b.on.size, chosen = risky.filter(x => b.on.has(x.id)).length;
+  const set = (xs, on) => { xs.forEach(x => on ? b.on.add(x.id) : b.on.delete(x.id)); const t = $('#bulk-count'); if (t) t.value = ''; draw(); };
+  const row = x => el('label', { class: 'rec' }, x.stop ? '' : el('input', { type: 'checkbox', checked: b.on.has(x.id), on: { change: e => set([x], e.target.checked) } }),
+    el('div', { class: 'grow' }, el('div', {}, x.name), el('div', { class: 'dim' }, [when(x), x.channel, x.stop || x.warning].filter(Boolean).join(' · '))));
+  const type = el('input', { id: 'bulk-count', class: 'num', inputMode: 'numeric', autocomplete: 'off', ariaLabel: `Type ${n} to confirm` });
+  const go = el('button', { class: 'danger', disabled: true, on: { click: () => runBulk(b, type.value.trim()) } }, `Delete ${many(n)} for good`);
+  type.addEventListener('input', () => { go.disabled = type.value.trim() !== String(n); });
+  return el('div', { class: 'card bulk' }, el('h3', {}, 'Delete recordings from your HDHomeRun'), el('div', {}, `You selected ${many(b.list.length)}. Read the list. Only the ones with a check are deleted.`),
+    safe.length ? [el('h2', {}, `Finished video is in your library (${safe.length})`), ...safe.map(row)] : '',
+    other.length ? [el('h2', {}, `Selected earlier, not on screen (${other.length})`), el('div', {}, 'Their finished videos are in your library. They are left out unless you check them.'),
+      el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: other.every(x => b.on.has(x.id)), on: { change: e => set(other, e.target.checked) } }), `Delete ${other.length === 1 ? 'this one' : 'all ' + other.length + ' of these'} as well`), ...other.map(row)] : '',
+    risky.length ? [el('h2', {}, `No finished video found (${risky.length})`), el('div', { class: 'hold' }, 'Deleting one of these could delete your only copy. They are left out unless you check them.'),
+      el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: chosen === risky.length, on: { change: e => set(risky, e.target.checked) } }), `Delete ${risky.length === 1 ? 'this one' : 'all ' + risky.length + ' of these'} too`), ...risky.map(row)] : '',
+    held.length ? [el('h2', {}, `Can't be deleted now (${held.length})`), ...held.map(row)] : '',
+    n ? el('div', { class: 'hold ask' }, el('div', {}, el('b', {}, `${many(n)} will be deleted from your HDHomeRun for good.`)), chosen ? el('div', {}, el('b', {}, 'Careful: '), `${chosen} of them ${chosen === 1 ? 'has' : 'have'} no finished video in your library.`) : '',
+      el('div', {}, "Clean Sweep can't bring them back."), el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: b.again, on: { change: e => { b.again = e.target.checked; } } }), 'Let the HDHomeRun record these episodes again'),
+      el('div', { class: 'row' }, el('label', { htmlFor: 'bulk-count' }, `To confirm, type the number of recordings (${n}):`), type), el('div', { class: 'row' }, go, back())) : el('div', { class: 'row' }, el('span', {}, 'Nothing is checked, so nothing will be deleted.'), back()));
+}
 function drawHdhr() {
+  if (bulk) { $('#hdhr').replaceChildren(bulkPage(bulk)); return; }
+  if (asking) { $('#hdhr').replaceChildren(askPage(asking)); return; }
   const all = shows().map(x => ({ ...x, list: x.list.filter(r => kind === 'all' || r.movie === (kind === 'movies')) })).filter(x => x.list.length), listed = all.filter(s => s.title.toLowerCase().includes(filter.toLowerCase()));
   if (!all.some(s => s.id === show)) show = null;
   const cur = all.find(s => s.id === show), old = $('#shows')?.scrollTop || 0;
@@ -213,6 +269,7 @@ function drawHdhr() {
     el('div', { class: 'bar' }, btn(loading ? 'Loading…' : recs ? 'Refresh' : 'Show recordings', load),
       el('div', { class: 'seg', role: 'group', ariaLabel: 'Show' }, [['all', 'All'], ['shows', 'TV shows'], ['movies', 'Movies']].map(([k, t]) => el('button', { class: kind === k ? 'on' : '', ariaPressed: String(kind === k), on: { click: () => { kind = k; draw(); } } }, t))), el('span', { class: 'grow' }),
       picked.size ? el('span', { class: 'dim' }, `${picked.size} selected`) : '', picked.size ? btn('Clear', () => { picked.clear(); draw(); }) : '',
+      picked.size ? btn('Delete selected…', askBulk, 'risk') : '',
       el('button', { disabled: !picked.size, title: 'Only save the untouched recording', on: { click: () => bring(true) } }, 'Download original'),
       el('button', { class: 'main', disabled: !picked.size, on: { click: () => bring(false) } }, 'Import')),
     ...(recs?.problems || []).map(p => el('div', { class: 'hold' }, p)),
@@ -452,7 +509,7 @@ async function refresh(force) {
   view = await call('view');
   if ($('#installing')) $('#installing').textContent = installing();
   // Leave a form alone while someone is typing or choosing in it.
-  if (!force && ((editing || player || removing) && tab === 'queue' || tab !== 'queue')) return;
+  if (!force && ((editing || player || removing) && tab === 'queue' || tab !== 'queue' && !(tab === 'hdhr' && bulk?.busy))) return;
   if (pressed) { late = true; return; }    // replacing a button mid-click would lose the click
   draw();
 }
@@ -460,7 +517,7 @@ let pressed = false, late = false;
 addEventListener('pointerdown', () => { pressed = true; }, true);
 // Only the window's own blur counts: pressing a button also blurs the field that was being typed in, and that comes before the click.
 for (const e of ['pointerup', 'pointercancel', 'blur']) addEventListener(e, ev => (e !== 'blur' || ev.target === window) && setTimeout(() => { pressed = false; if (late) { late = false; refresh(false); } }, 0), true);
-document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => { closePlayer(); removing = null; tab = b.dataset.tab; confirming = null; draw(); if (tab === 'hdhr' && !recs) load(); if (tab === 'automate') { if (WIN) call('atLogin').then(v => { atLogin = v; draw(); }, () => {}); past = null; call('history').then(h => { past = h; draw(); }, () => {}); } }));
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => { closePlayer(); removing = null; asking = null; if (!bulk?.busy) bulk = null; tab = b.dataset.tab; confirming = null; draw(); if (tab === 'hdhr' && !recs) load(); if (tab === 'automate') { if (WIN) call('atLogin').then(v => { atLogin = v; draw(); }, () => {}); past = null; call('history').then(h => { past = h; draw(); }, () => {}); } }));
 app.onChange(() => refresh(false));
 call('about').then(a => { info = a; draw(); });
 refresh(true).then(() => { if (!view.settings.setupDone) startSetup(); });

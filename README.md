@@ -11,7 +11,7 @@ A free Mac and Windows app for people who record TV with an HDHomeRun. It:
 
 If a cut looks off, it sets that recording aside for you to check.
 
-It deletes a recording from the HDHomeRun only when you press Delete for that one recording and confirm it. Nothing automatic does that, and the command line can't.
+It deletes recordings from the HDHomeRun only when you press Delete and confirm. To delete several at once, it lists every recording, leaves out the ones with no finished video in your library unless you check them, and has you type how many. Nothing automatic deletes from the HDHomeRun, and the command line can't.
 
 Clean Sweep is independent. It is not made, endorsed or supported by Silicondust, and it is not affiliated with them. HDHomeRun is their product and trademark.
 
